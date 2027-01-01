@@ -1,0 +1,459 @@
+# Arrays and slices with several axes, and the views that keep a stride (BIP108): factories, selection, copies, and the
+# two-dimensional BLAS kernels, which add in the same order on every engine. Pure portable Babble (WASM_BARE-clean).
+
+def vals = import("values.ba")
+def ops = import("operators.ba")
+def nv = import("nd_view.ba")
+
+def Val = vals.Val
+def CallHook = vals.CallHook
+def View = nv.View
+
+def MAX_ELEMENTS: long = 2147483647L
+
+def bad = fn (msg: string) -> (vals.runtimeError("java.lang.IllegalArgumentException: " + msg))
+
+def outside = fn (msg: string) -> (vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: " + msg))
+
+# An argument that must be an array or a slice.
+def viewArg = fn io (v: shared Val, what: string): shared View -> (
+    def w = nv.viewOf(v)
+    if w == null then (bad("Expected array or slice in " + what + ", got " + ops.describeVal(v)))
+    w!
+)
+
+def showDims = fn (dims: list of int): string -> ("[" + nv.showExtents(dims) + "]")
+
+def checkIndex = fn (index: int, extent: int): void -> (
+    if index < 0 or index >= extent then (outside("Index " + string(index) + " out of bounds for length " + string(extent)))
+)
+
+def axisOf = fn (axis: int, rank: int): int -> (
+    def a = if axis < 0 then (axis + rank) else (axis)
+    if a < 0 or a >= rank then (
+        vals.runtimeError("java.lang.IndexOutOfBoundsException: Axis " + string(axis) + " out of bounds for rank " + string(rank))
+    )
+    a
+)
+
+export def countOf = fn (dims: list of int): int -> (
+    var n = 1L
+    for d in dims do (
+        if d < 0 then (vals.runtimeError("java.lang.NegativeArraySizeException: " + string(d)))
+        n *= long(d)
+        if n > MAX_ELEMENTS then (bad("Array element count exceeds Integer.MAX_VALUE"))
+    )
+    int(n)
+)
+
+# The start, the extent and the step that a range selects, or the whole axis for `_`.
+def Span = record (start: int, extent: int, step: int)
+
+def spanOf = fn (sel: shared Val, bound: int): Span -> (
+    if sel is vals.NullVal then (return Span(0, bound, 1))
+    def range = sel as vals.RangeVal
+    if range.reversed then (bad("Reversed range is not allowed in slice"))
+    def step = ops.asInt(range.stepVal)
+    if step <= 0 then (bad("Slice step must be positive: " + string(step)))
+    def start = ops.asInt(range.startVal)
+    def end = long(ops.asInt(range.endVal)) + (if range.inclusive then (1L) else (0L))
+    if start < 0 or end < long(start) or end > long(bound) then (
+        outside("Slice range [" + string(start) + ", " + string(end) + ") out of bounds for length " + string(bound))
+    )
+    def span = int(end) - start
+    Span(start, (span + step - 1) // step, step)
+)
+
+def pick = fn (w: shared View, sels: shared list of Val): shared View -> (
+    if sels.size() != w.rank() then (bad("slice selector count mismatch: expected " + string(w.rank()) + ", got " + string(sels.size())))
+    def dims = list of int ()
+    def strides = list of int ()
+    var off = w.offset
+    for k in 0..<w.rank() do (
+        def sel = sels.get(k)
+        def stride = w.strides.get(k)
+        if ops.isNumber(sel) then (
+            def index = ops.asInt(sel)
+            def bound = w.dims.get(k)
+            if index < 0 or index >= bound then (outside("Index " + string(index) + " out of bounds for axis " + string(k) + " of size " + string(bound)))
+            off += index * stride
+            continue
+        )
+        def s = spanOf(sel, w.dims.get(k))
+        off += s.start * stride
+        dims.add(s.extent)
+        strides.add(stride * s.step)
+    )
+    if dims.isEmpty() then (bad("slice must keep at least one axis (use .at(...) for scalar element access)"))
+    View(w.arr, off, freeze(dims), freeze(strides))
+)
+
+def permuted = fn (w: shared View, order: list of int): shared View -> (
+    def dims = list of int ()
+    def strides = list of int ()
+    for p in order do (
+        dims.add(w.dims.get(p))
+        strides.add(w.strides.get(p))
+    )
+    View(w.arr, w.offset, freeze(dims), freeze(strides))
+)
+
+def transposed = fn (w: shared View, args: shared list of Val): shared View -> (
+    def n = w.rank()
+    if n < 2 and args.isEmpty() then (bad("transpose requires rank >= 2"))
+    def a = axisOf(if args.isEmpty() then (n - 2) else (ops.asInt(args.get(0))), n)
+    def b = axisOf(if args.isEmpty() then (n - 1) else (ops.asInt(args.get(1))), n)
+    def order = list of int ()
+    for k in 0..<n do (order.add(if k == a then (b) else if k == b then (a) else (k)))
+    permuted(w, order)
+)
+
+def flattened = fn (w: shared View, args: shared list of Val): shared View -> (
+    def n = w.rank()
+    def first = if args.isEmpty() then (0) else (axisOf(ops.asInt(args.get(0)), n))
+    def last = if args.size() < 2 then (n - 1) else (axisOf(ops.asInt(args.get(1)), n))
+    if first > last then (bad("flattenView start axis " + string(first) + " > end axis " + string(last)))
+    var extent = 1
+    for k in first..last do (extent *= w.dims.get(k))
+    def joined = View(w.arr, w.offset, freeze(w.dims.slice(first, last + 1)), freeze(w.strides.slice(first, last + 1)))
+    def step = w.strides.get(last)
+    var cur = step
+    for i in 0..(last - first) do (
+        def k = last - i
+        def d = w.dims.get(k)
+        if extent > 0 and d > 1 and w.strides.get(k) != cur then (
+            vals.runtimeError("java.lang.IllegalStateException: flattenView requires " + (if joined.rank() == n then ("a contiguous slice") else ("contiguous axes")))
+        )
+        cur *= if d > 1 then (d) else (1)
+    )
+    if joined.rank() == n and not w.isContiguous() then (vals.runtimeError("java.lang.IllegalStateException: flattenView requires a contiguous slice"))
+    def dims = list of int ()
+    def strides = list of int ()
+    for k in 0..<n do (
+        if k < first or k > last then (
+            dims.add(w.dims.get(k))
+            strides.add(w.strides.get(k))
+        ) else if k == first then (
+            dims.add(extent)
+            strides.add(step)
+        )
+    )
+    View(w.arr, w.offset, freeze(dims), freeze(strides))
+)
+
+# The extents that `asked` stands for when there are `total` elements: one open extent follows from the others.
+export def closedDims = fn (asked: shared list of int, total: int): shared list of int -> (
+    var known = 1
+    for d in asked do (if d >= 0 then (known *= d))
+    def out = list of int ()
+    for d in asked do (out.add(if d >= 0 then (d) else if known > 0 then (total // known) else (0)))
+    freeze(out)
+)
+
+# `x.reshapeView of (2, dyn) ()`: an extent of -1 follows from the others.
+export def reshaped = fn io (v: shared Val, asked: shared list of int): shared Val -> (
+    def w = nv.viewOf(v)!
+    if not w.isContiguous() then (vals.runtimeError("java.lang.IllegalStateException: reshapeView requires a contiguous slice"))
+    def total = w.size()
+    def dims = closedDims(asked, total)
+    if countOf(dims) != total then (bad("Cannot reshapeView size " + string(total) + " to " + showDims(asked)))
+    nv.toSlice(View(w.arr, w.offset, dims, nv.denseStrides(dims)))
+)
+
+def newLike = fn io (arr: shared vals.ArrayVal, dims: shared list of int, items: mut shared list of Val): shared Val -> (
+    vals.newArrayVal(arr.elemTag, arr.elemTypeVal, arr.nestedDims, items, arr.elemNullable, dims)
+)
+
+def readAll = fn io (w: shared View): mut shared list of Val -> (
+    def items = vals.arrayItems(w.arr)
+    def out = list of Val ()
+    for at in nv.positions(w) do (out.add(items.get(at)))
+    out
+)
+
+def writeAll = fn io (w: shared View, from: mut shared list of Val): void -> (
+    def items = vals.arrayItems(w.arr)
+    def at = nv.positions(w)
+    for i in 0..<at.size() do (items.set(at.get(i), from.get(i)))
+)
+
+def indicesOf = fn (w: shared View, args: shared list of Val, count: int): shared list of int -> (
+    if count != w.rank() then (bad("Index count mismatch: expected " + string(w.rank()) + ", got " + string(count)))
+    def out = list of int ()
+    for k in 0..<count do (
+        def index = ops.asInt(args.get(k))
+        checkIndex(index, w.dims.get(k))
+        out.add(index)
+    )
+    freeze(out)
+)
+
+def splitView = fn io (w: shared View, axis: int, mid: int): shared Val -> (
+    def bound = w.dims.get(axis)
+    if mid < 0 or mid > bound then (outside("Split index " + string(mid) + " out of bounds for axis " + string(axis) + " of size " + string(bound)))
+    vals.newTupleVal(list of Val (nv.toSlice(nv.withAxis(w, axis, 0, mid, 1)), nv.toSlice(nv.withAxis(w, axis, mid, bound - mid, 1))))
+)
+
+def chunkView = fn io (w: shared View, axis: int, chunk: int): shared Val -> (
+    if chunk <= 0 then (bad("chunkSize must be positive: " + string(chunk)))
+    def bound = w.dims.get(axis)
+    def out = list of Val ()
+    var at = 0
+    while at < bound do (
+        def n = if chunk < bound - at then (chunk) else (bound - at)
+        out.add(nv.toSlice(nv.withAxis(w, axis, at, n, 1)))
+        at += n
+    )
+    vals.newListVal(out)
+)
+
+# `array.rows(a, b, ...)`, whose arguments all have the same extents.
+export def stackRows = fn io (args: shared list of Val): shared Val -> (
+    if args.isEmpty() then (bad("array.rows requires at least one row"))
+    def first = viewArg(args.get(0), "array.rows")
+    def items = list of Val ()
+    for a in args do (
+        def w = viewArg(a, "array.rows")
+        if w.dims != first.dims then (bad("array.rows shape mismatch"))
+        for v in readAll(w) do (items.add(v))
+    )
+    def dims = list of int (args.size())
+    for d in first.dims do (dims.add(d))
+    newLike(first.arr, freeze(dims), items)
+)
+
+# Adds the items of a new array with several axes: `make` gives each element when there is one, else all are `same`.
+export def fillDims = fn io (dims: list of int, same: shared Val, make: shared Val?, coerce: fn io (shared Val): shared Val, hook: shared CallHook, items: mut shared list of Val): void -> (
+    def total = countOf(dims)
+    def index = list of int ()
+    for _ in dims do (index.add(0))
+    for _ in 0..<total do (
+        if make == null then (
+            items.add(same)
+            continue
+        )
+        def at = list of Val ()
+        for i in index do (at.add(vals.intVal(i)))
+        items.add(coerce(hook.invoke(make, freeze(at), list of string? ())))
+        var k = dims.size() - 1
+        while k >= 0 do (
+            index.set(k, index.get(k) + 1)
+            if index.get(k) < dims.get(k) then (break)
+            index.set(k, 0)
+            k -= 1
+        )
+    )
+)
+
+def isNewView = fn (name: string): bool -> (
+    match name
+        case "rank" or "dim" or "shape" or "isContiguous" or "asSlice" or "asSliceMut" or "sliceAxis" or "sliceAxisMut" or "select" or "selectMut" or "transpose" or "transposeMut" or "permute" or "permuteMut" or "flattenView" or "flattenViewMut" or "splitAt" or "splitAtMut" or "chunks" or "chunksMut" or "withDims" or "gemv" or "ger" or "gemm" then (
+            true
+        )
+        else (false)
+)
+
+# The call `v.name(args)`, or null when `v` has one axis and an older rule gives the result.
+export def tryMethod = fn io (
+    v: shared Val,
+    name: string,
+    args: shared list of Val,
+    coerce: fn io (string, shared Val?, int, bool, shared Val): shared Val,
+    hook: shared CallHook
+): shared Val? -> (
+    def w = nv.viewOf(v) otherwise (return null)
+    def n = w.rank()
+    def isRange = (name == "slice" or name == "sliceMut") and args.size() == 1
+    def extraIndex = name == "at" and args.size() > 1
+    if n == 1 and not isRange and not extraIndex and not isNewView(name) then (return null)
+    def arr = w.arr
+    def store = fn io (x: shared Val): shared Val -> (coerce(arr.elemTag, arr.elemTypeVal, arr.nestedDims, arr.elemNullable, x))
+    def hasAxis = args.size() > 1
+    match name
+        case "rank" then (vals.IntVal(n))
+        case "dim" then (vals.IntVal(w.dims.get(axisOf(ops.asInt(args.get(0)), n))))
+        case "size" then (vals.IntVal(w.size()))
+        case "shape" then (
+            def out = list of Val ()
+            for d in w.dims do (out.add(vals.intVal(d)))
+            vals.newArrayVal("int", null, 0, out)
+        )
+        case "isContiguous" then (vals.boolVal(w.isContiguous()))
+        case "asSlice" or "asSliceMut" then (nv.toSlice(w))
+        case "slice" or "sliceMut" then (if args.isEmpty() then (nv.toSlice(w)) else (nv.toSlice(pick(w, args))))
+        case "sliceAxis" or "sliceAxisMut" then (
+            def axis = axisOf(ops.asInt(args.get(0)), n)
+            def s = spanOf(args.get(1), w.dims.get(axis))
+            nv.toSlice(nv.withAxis(w, axis, s.start, s.extent, s.step))
+        )
+        case "select" or "selectMut" then (
+            def axis = axisOf(ops.asInt(args.get(0)), n)
+            def index = ops.asInt(args.get(1))
+            checkIndex(index, w.dims.get(axis))
+            if n == 1 then (vals.arrayItems(arr).get(w.offset + index * w.strides.get(0))) else (nv.toSlice(nv.selected(w, axis, index)))
+        )
+        case "transpose" or "transposeMut" then (nv.toSlice(transposed(w, args)))
+        case "permute" or "permuteMut" then (
+            if args.size() != n then (bad("permute length mismatch: expected " + string(n) + ", got " + string(args.size())))
+            def order = list of int ()
+            for a in args do (
+                def axis = axisOf(ops.asInt(a), n)
+                if order.contains(axis) then (bad("Duplicate axis in permute: " + string(axis)))
+                order.add(axis)
+            )
+            nv.toSlice(permuted(w, order))
+        )
+        case "flattenView" or "flattenViewMut" then (nv.toSlice(flattened(w, args)))
+        case "splitAt" or "splitAtMut" then (
+            if n == 1 and not hasAxis then (return null)
+            splitView(w, if hasAxis then (axisOf(ops.asInt(args.get(0)), n)) else (0), ops.asInt(args.get(args.size() - 1)))
+        )
+        case "chunks" or "chunksMut" then (
+            if n == 1 and not hasAxis then (return null)
+            chunkView(w, if hasAxis then (axisOf(ops.asInt(args.get(0)), n)) else (0), ops.asInt(args.get(args.size() - 1)))
+        )
+        case "withDims" then (hook.invoke(args.get(0), list of Val (v), list of string? ()))
+        case "get" or "at" then (vals.arrayItems(arr).get(w.positionOf(indicesOf(w, args, args.size()))))
+        case "set" then (
+            vals.arrayItems(arr).set(w.positionOf(indicesOf(w, args, args.size() - 1)), store(args.get(args.size() - 1)))
+            vals.NULL_VAL
+        )
+        case "fill" then (
+            def x = store(args.get(0))
+            def items = vals.arrayItems(arr)
+            for at in nv.positions(w) do (items.set(at, x))
+            vals.NULL_VAL
+        )
+        case "copyOf" or "toArray" then (newLike(arr, w.dims, readAll(w)))
+        case "copyTo" then (
+            def dst = viewArg(args.get(0), "copyTo")
+            if dst.dims != w.dims then (bad("Slice shape mismatch in copyTo: " + showDims(w.dims) + " vs " + showDims(dst.dims)))
+            writeAll(dst, readAll(w))
+            vals.NULL_VAL
+        )
+        case "isEmpty" then (vals.boolVal(w.size() == 0))
+        case "equals" then (vals.boolVal(ops.valEqual(v, args.get(0), hook)))
+        case "hashCode" then (vals.IntVal(ops.valHash(v, hook)))
+        case "toString" then (vals.StringVal(ops.formatVal(v, hook)))
+        case "scale" or "axpy" or "gemv" or "ger" or "gemm" then (
+            blas(w, name, args)
+            vals.NULL_VAL
+        )
+        else (null)
+)
+
+# --- BLAS ---
+
+# `a + b * c` and the like, in the type of the elements: a `float` result is rounded at each step.
+def Num = class (def isDouble: bool) (
+    def of = fn (v: shared Val): double -> (if this.isDouble then (ops.asDouble(v)) else (double(float(ops.asDouble(v)))))
+
+    def mul = fn (a: double, b: double): double -> (if this.isDouble then (a * b) else (double(float(a) * float(b))))
+
+    def add = fn (a: double, b: double): double -> (if this.isDouble then (a + b) else (double(float(a) + float(b))))
+
+    def box = fn (v: double): shared Val -> (if this.isDouble then (vals.DoubleVal(v)) else (vals.FloatVal(float(v))))
+)
+
+# A vector, or a matrix, of numbers.
+def Grid = class (def w: View, def items: mut shared list of Val, def num: shared Num) (
+    def at = fn (i: int, j: int = 0): int -> (this.w.offset + i * this.w.strides.get(0) + (if j == 0 then (0) else (j * this.w.strides.get(1))))
+
+    def get = fn volatile (at: int): double -> (this.num.of(this.items.get(at)))
+
+    def set = fn mut (at: int, v: double): void -> (this.items.set(at, this.num.box(v)))
+
+    def dim = fn (axis: int): int -> (this.w.dims.get(axis))
+
+    def rank = fn (): int -> (this.w.rank())
+)
+
+def gridOf = fn io (v: shared Val, num: shared Num, what: string): mut shared Grid -> (
+    def w = viewArg(v, what)
+    Grid(w, vals.arrayItems(w.arr), num)
+)
+
+def blas = fn io (w: shared View, name: string, args: shared list of Val): void -> (
+    def num = Num(w.arr.elemTag == "double")
+    def items = vals.arrayItems(w.arr)
+    def alpha = num.of(args.get(0))
+    if name == "scale" then (
+        for at in nv.positions(w) do (items.set(at, num.box(num.mul(num.of(items.get(at)), alpha))))
+        return
+    )
+    if name == "axpy" then (
+        def x = viewArg(args.get(1), "axpy")
+        if x.dims != w.dims then (bad("Slice shape mismatch in axpy: " + showDims(w.dims) + " vs " + showDims(x.dims)))
+        def from = vals.arrayItems(x.arr)
+        def to = nv.positions(w)
+        def at = nv.positions(x)
+        for i in 0..<to.size() do (
+            def cur = num.of(items.get(to.get(i)))
+            items.set(to.get(i), num.box(num.add(cur, num.mul(alpha, num.of(from.get(at.get(i)))))))
+        )
+        return
+    )
+    def dst = Grid(w, items, num)
+    if name == "gemv" then (gemv(dst, alpha, args, num)) else if name == "ger" then (ger(dst, alpha, args, num)) else (gemm(dst, alpha, args, num))
+)
+
+# Four sums side by side, then the rest: the order that SIMD engines use too.
+def dot4 = fn volatile (a: Grid, row: int, x: Grid, count: int, num: Num): double -> (
+    def sums = list of double (0.0, 0.0, 0.0, 0.0)
+    def whole = count - count % 4
+    for p in 0..<whole do (sums.set(p % 4, num.add(sums.get(p % 4), num.mul(a.get(a.at(row, p)), x.get(x.at(p))))))
+    var sum = num.add(num.add(sums.get(0), sums.get(1)), num.add(sums.get(2), sums.get(3)))
+    for p in whole..<count do (sum = num.add(sum, num.mul(a.get(a.at(row, p)), x.get(x.at(p)))))
+    sum
+)
+
+def gemv = fn io (dst: mut Grid, alpha: double, args: shared list of Val, num: Num): void -> (
+    def a = gridOf(args.get(1), num, "gemv")
+    def x = gridOf(args.get(2), num, "gemv")
+    def beta = num.of(args.get(3))
+    if a.rank() != 2 then (bad("gemv matrix A must have rank 2, got rank " + string(a.rank())))
+    if dst.dim(0) != a.dim(0) or x.dim(0) != a.dim(1) then (
+        bad("gemv shape mismatch: dst(" + string(dst.dim(0)) + "), A(" + string(a.dim(0)) + ", " + string(a.dim(1)) + "), x(" + string(x.dim(0)) + ")")
+    )
+    for i in 0..<dst.dim(0) do (
+        def scaled = num.mul(alpha, dot4(a, i, x, a.dim(1), num))
+        def at = dst.at(i)
+        dst.set(at, if beta == 0.0 then (scaled) else (num.add(scaled, num.mul(beta, dst.get(at)))))
+    )
+)
+
+def ger = fn io (dst: mut Grid, alpha: double, args: shared list of Val, num: Num): void -> (
+    def x = gridOf(args.get(1), num, "ger")
+    def y = gridOf(args.get(2), num, "ger")
+    if dst.rank() != 2 then (bad("ger target must have rank 2, got rank " + string(dst.rank())))
+    if x.dim(0) != dst.dim(0) or y.dim(0) != dst.dim(1) then (
+        bad("ger shape mismatch: dst(" + string(dst.dim(0)) + ", " + string(dst.dim(1)) + "), x(" + string(x.dim(0)) + "), y(" + string(y.dim(0)) + ")")
+    )
+    for i in 0..<dst.dim(0) do (
+        def ax = num.mul(alpha, x.get(x.at(i)))
+        for j in 0..<dst.dim(1) do (
+            def at = dst.at(i, j)
+            dst.set(at, num.add(dst.get(at), num.mul(ax, y.get(y.at(j)))))
+        )
+    )
+)
+
+def gemm = fn io (dst: mut Grid, alpha: double, args: shared list of Val, num: Num): void -> (
+    def a = gridOf(args.get(1), num, "gemm")
+    def b = gridOf(args.get(2), num, "gemm")
+    def beta = num.of(args.get(3))
+    if dst.rank() != 2 or a.rank() != 2 or b.rank() != 2 then (
+        bad("gemm requires rank-2 slices, got ranks (" + string(dst.rank()) + ", " + string(a.rank()) + ", " + string(b.rank()) + ")")
+    )
+    if a.dim(0) != dst.dim(0) or b.dim(1) != dst.dim(1) or a.dim(1) != b.dim(0) then (
+        bad("gemm shape mismatch: dst(" + string(dst.dim(0)) + ", " + string(dst.dim(1)) + "), A(" + string(a.dim(0)) + ", " + string(a.dim(1)) + "), B(" + string(b.dim(0)) + ", " + string(b.dim(1)) + ")")
+    )
+    for i in 0..<dst.dim(0) do (
+        for j in 0..<dst.dim(1) do (
+            def at = dst.at(i, j)
+            var sum = if beta == 0.0 then (0.0) else (num.mul(beta, dst.get(at)))
+            for p in 0..<a.dim(1) do (sum = num.add(sum, num.mul(num.mul(alpha, a.get(a.at(i, p))), b.get(b.at(p, j)))))
+            dst.set(at, sum)
+        )
+    )
+)

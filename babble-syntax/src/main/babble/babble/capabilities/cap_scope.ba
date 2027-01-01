@@ -16,7 +16,9 @@ export def CapEntry = class (
     def hasExplicitCap: bool = false,
     var ref: ah.ValueRef = ah.EMPTY_REF,
     var moved: bool = false,
-    def initExpr: ast.Expr? = null
+    def initExpr: ast.Expr? = null,
+    # A parameter without a type that the caller lends as `mut`: a store through it makes it `mut`.
+    def mutOnStore: bool = false
 )
 
 export def CapSnapshot = record (

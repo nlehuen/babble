@@ -5,6 +5,7 @@ def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
+def dims = import("babble/types/dims.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
@@ -703,7 +704,14 @@ def checkPatternArgs = fn io (
     whole: Span? = null
 ): shared list of Pat -> (
     def h = host.getHierarchy()
-    def core = m.stripNullable(ownerT)
+    def looksAt = m.stripNullable(scrutT)
+    def isNd = looksAt is m.TGeneric and m.isSeq(looksAt) and dims.shapeIsFixedRank(m.seqShape(looksAt)) and not m.isRank1Seq(looksAt)
+    def owner = m.stripNullable(ownerT)
+    if isNd and owner is m.TGeneric and owner.base == "array" and whole != null then (
+        host.addErr("E0412", "Sequence pattern destructuring requires a 1-D array, got " + m.formatType(looksAt), whole)
+        return checkPatternArgs(host, pargs, m.T_UNKNOWN, m.T_UNKNOWN, scope)
+    )
+    def core = owner
     def subPats = list of Pat ()
     # Resolve positional field types from record constructor or tuple elements
     var posFieldTypes: shared list of m.TType = list()

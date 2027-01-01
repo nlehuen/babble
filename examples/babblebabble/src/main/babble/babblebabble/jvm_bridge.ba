@@ -119,7 +119,7 @@ export def toJavaValue = fn io (v: shared vals.Val): shared any? -> (
         )
         return freeze(out)
     )
-    if v is vals.ArrayVal then (
+    if v is vals.ArrayVal and v.dims == null then (
         def items = vals.arrayItems(v)
         def out = array of any? (items.size())
         var i = 0

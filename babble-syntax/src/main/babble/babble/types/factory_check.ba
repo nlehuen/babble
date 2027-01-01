@@ -39,7 +39,7 @@ export def isComparableTuple = fn (t: shared m.TType, h: sub.NominalHierarchy): 
     not (t is m.TGeneric and t.base == "tuple") or isComparable(t, h)
 )
 
-def hasTypeVar = fn (t: shared m.TType): bool -> (
+export def hasTypeVar = fn (t: shared m.TType): bool -> (
     match t
         case is m.TTypeVar then (true)
         case is m.TNullable then (hasTypeVar(t.inner))
@@ -51,7 +51,7 @@ def hasTypeVar = fn (t: shared m.TType): bool -> (
         else (false)
 )
 
-def hasDefault = fn (t: shared m.TType): bool -> (
+export def hasDefault = fn (t: shared m.TType): bool -> (
     if m.isUnknown(t) or m.mayBeNull(t) then (return true)
     if t is m.TPrim then (
         if t.name == "bool" then (return true)
@@ -181,7 +181,7 @@ def FactoryCall = class (
     # when only the size is given.
     private def checkArrayOf = fn mut shared (result: shared m.TType): void -> (
         def elem = if result is m.TGeneric and result.args.size() == 1 then (result.args.get(0)) else (m.T_UNKNOWN)
-        if this.args.isEmpty() or this.args.size() > 2 or m.isUnknown(elem) then (return)
+        if this.args.isEmpty() or m.isUnknown(elem) then (return)
         if hasTypeVar(elem) then (
             this.diags.add(genericArray(elem, this.span))
         ) else if this.args.size() == 1 and this.args.get(0).label == null and not this.args.get(0).spread and not hasDefault(elem) then (
@@ -195,7 +195,6 @@ def FactoryCall = class (
     private def checkArray = fn mut shared (): void -> (
         def n = this.args.size()
         if n == 0 and not this.targs.isEmpty() then (this.err("E0220", "Missing parameter: size", this.span))
-        if n > 2 then (this.err("E0220", "Too many parameters: 2 declared, " + string(n) + " given", this.span))
         null
     )
 

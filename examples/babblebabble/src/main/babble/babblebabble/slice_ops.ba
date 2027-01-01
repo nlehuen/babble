@@ -26,26 +26,26 @@ def checkIdx = fn io (idx: int, bound: int): void -> (
     )
 )
 
-def splitSlice = fn io (backing: shared vals.ArrayVal, offset: int, length: int, mid: int): shared vals.TupleVal -> (
+def splitSlice = fn io (backing: shared vals.ArrayVal, offset: int, length: int, stride: int, mid: int): shared vals.TupleVal -> (
     if mid < 0 or mid > length then (
-        vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Split index out of bounds")
+        vals.runtimeError("java.lang.ArrayIndexOutOfBoundsException: Split index " + string(mid) + " out of bounds for length " + string(length))
     )
     def pair = list of Val ()
-    pair.add(vals.SliceVal(backing, offset, mid))
-    pair.add(vals.SliceVal(backing, offset + mid, length - mid))
+    pair.add(vals.SliceVal(backing, offset, mid, stride))
+    pair.add(vals.SliceVal(backing, offset + mid * stride, length - mid, stride))
     vals.newTupleVal(pair)
 )
 
-def chunkSlice = fn io (backing: shared vals.ArrayVal, offset: int, length: int, chunkSize: int): shared vals.ListVal -> (
+def chunkSlice = fn io (backing: shared vals.ArrayVal, offset: int, length: int, stride: int, chunkSize: int): shared vals.ListVal -> (
     if chunkSize <= 0 then (
-        vals.runtimeError("java.lang.IllegalArgumentException: chunkSize must be positive")
+        vals.runtimeError("java.lang.IllegalArgumentException: chunkSize must be positive: " + string(chunkSize))
     )
     def out = list of Val ()
     var pos = 0
     while pos < length do (
         def rem = length - pos
         def step = if chunkSize < rem then (chunkSize) else (rem)
-        out.add(vals.SliceVal(backing, offset + pos, step))
+        out.add(vals.SliceVal(backing, offset + pos * stride, step, stride))
         pos += step
     )
     vals.newListVal(out)
@@ -56,20 +56,8 @@ export def tryEvalArraySliceCreation = fn io (arr: shared vals.ArrayVal, name: s
     match name
         #@ keep-sorted:on
         case "asSlice" then (vals.SliceVal(arr, 0, bound))
-        case "chunksMut" then (chunkSlice(arr, 0, bound, ops.asInt(args.get(0))))
-        case "slice" or "sliceMut" then (
-            def start = ops.asInt(args.get(0))
-            def endIdx = ops.asInt(args.get(1))
-            checkRange(start, endIdx, bound)
-            vals.SliceVal(arr, start, endIdx - start)
-        )
-        case "sliceLen" or "sliceLenMut" then (
-            def start = ops.asInt(args.get(0))
-            def len = ops.asInt(args.get(1))
-            checkLen(start, len, bound)
-            vals.SliceVal(arr, start, len)
-        )
-        case "splitAt" or "splitAtMut" then (splitSlice(arr, 0, bound, ops.asInt(args.get(0))))
+        case "chunks" or "chunksMut" then (chunkSlice(arr, 0, bound, 1, ops.asInt(args.get(0))))
+        case "splitAt" or "splitAtMut" then (splitSlice(arr, 0, bound, 1, ops.asInt(args.get(0))))
         #@ keep-sorted:off
         else (null)
 )
@@ -95,6 +83,7 @@ export def evalSliceMethod = fn io (
     def items = vals.arrayItems(arr)
     def off = sl.offset
     def slen = sl.length
+    def st = sl.stride
     match name
         #@ keep-sorted:on
         case "axpy" then (
@@ -104,24 +93,25 @@ export def evalSliceMethod = fn io (
             )
             def oItems = vals.arrayItems(other.backing)
             def oOff = other.offset
+            def oSt = other.stride
             if arr.elemTag == "double" then (
                 def alpha = ops.asDouble(args.get(0))
                 for i in 0..<slen do (
-                    def cur = ops.asDouble(items.get(off + i))
-                    def xv = ops.asDouble(oItems.get(oOff + i))
-                    items.set(off + i, vals.DoubleVal(cur + alpha * xv))
+                    def cur = ops.asDouble(items.get(off + i * st))
+                    def xv = ops.asDouble(oItems.get(oOff + i * oSt))
+                    items.set(off + i * st, vals.DoubleVal(cur + alpha * xv))
                 )
             ) else (
                 def alpha = float(ops.asDouble(args.get(0)))
                 for i in 0..<slen do (
-                    def cur = float(ops.asDouble(items.get(off + i)))
-                    def xv = float(ops.asDouble(oItems.get(oOff + i)))
-                    items.set(off + i, vals.FloatVal(cur + alpha * xv))
+                    def cur = float(ops.asDouble(items.get(off + i * st)))
+                    def xv = float(ops.asDouble(oItems.get(oOff + i * oSt)))
+                    items.set(off + i * st, vals.FloatVal(cur + alpha * xv))
                 )
             )
             vals.NULL_VAL
         )
-        case "chunksMut" then (chunkSlice(arr, off, slen, ops.asInt(args.get(0))))
+        case "chunks" or "chunksMut" then (chunkSlice(arr, off, slen, st, ops.asInt(args.get(0))))
         case "copyTo" then (
             var dstVal = args.get(0)
             var dstOff = if args.size() >= 2 and (1 >= names.size() or names.get(1) == null) then (ops.asInt(args.get(1))) else (0)
@@ -137,14 +127,15 @@ export def evalSliceMethod = fn io (
             if not hasLen then (len = slen - srcOff)
             def dstArr = if dstVal is vals.SliceVal then (dstVal.backing) else (dstVal as vals.ArrayVal)
             def dstBase = if dstVal is vals.SliceVal then (dstVal.offset) else (0)
+            def dstSt = if dstVal is vals.SliceVal then (dstVal.stride) else (1)
             def dstLen = if dstVal is vals.SliceVal then (dstVal.length) else (vals.arrayItems(dstArr).size())
             def dstItems = vals.arrayItems(dstArr)
             checkLen(srcOff, len, slen)
             checkLen(dstOff, len, dstLen)
             def tmp = list of Val ()
-            for i in 0..<len do (tmp.add(items.get(off + srcOff + i)))
+            for i in 0..<len do (tmp.add(items.get(off + (srcOff + i) * st)))
             for i in 0..<len do (
-                dstItems.set(dstBase + dstOff + i, coerceElem(dstArr.elemTag, dstArr.elemTypeVal, dstArr.nestedDims, dstArr.elemNullable, tmp.get(i)))
+                dstItems.set(dstBase + (dstOff + i) * dstSt, coerceElem(dstArr.elemTag, dstArr.elemTypeVal, dstArr.nestedDims, dstArr.elemNullable, tmp.get(i)))
             )
             vals.NULL_VAL
         )
@@ -155,6 +146,7 @@ export def evalSliceMethod = fn io (
             )
             def oItems = vals.arrayItems(other.backing)
             def oOff = other.offset
+            def oSt = other.stride
             if arr.elemTag == "double" then (
                 var s0 = 0.0
                 var s1 = 0.0
@@ -163,15 +155,15 @@ export def evalSliceMethod = fn io (
                 var i = 0
                 def lim = slen - 3
                 while i < lim do (
-                    s0 += ops.asDouble(items.get(off + i)) * ops.asDouble(oItems.get(oOff + i))
-                    s1 += ops.asDouble(items.get(off + i + 1)) * ops.asDouble(oItems.get(oOff + i + 1))
-                    s2 += ops.asDouble(items.get(off + i + 2)) * ops.asDouble(oItems.get(oOff + i + 2))
-                    s3 += ops.asDouble(items.get(off + i + 3)) * ops.asDouble(oItems.get(oOff + i + 3))
+                    s0 += ops.asDouble(items.get(off + i * st)) * ops.asDouble(oItems.get(oOff + i * oSt))
+                    s1 += ops.asDouble(items.get(off + (i + 1) * st)) * ops.asDouble(oItems.get(oOff + (i + 1) * oSt))
+                    s2 += ops.asDouble(items.get(off + (i + 2) * st)) * ops.asDouble(oItems.get(oOff + (i + 2) * oSt))
+                    s3 += ops.asDouble(items.get(off + (i + 3) * st)) * ops.asDouble(oItems.get(oOff + (i + 3) * oSt))
                     i += 4
                 )
                 var sum = (s0 + s1) + (s2 + s3)
                 while i < slen do (
-                    sum += ops.asDouble(items.get(off + i)) * ops.asDouble(oItems.get(oOff + i))
+                    sum += ops.asDouble(items.get(off + i * st)) * ops.asDouble(oItems.get(oOff + i * oSt))
                     i += 1
                 )
                 vals.DoubleVal(sum)
@@ -183,15 +175,15 @@ export def evalSliceMethod = fn io (
                 var i = 0
                 def lim = slen - 3
                 while i < lim do (
-                    s0 += float(ops.asDouble(items.get(off + i))) * float(ops.asDouble(oItems.get(oOff + i)))
-                    s1 += float(ops.asDouble(items.get(off + i + 1))) * float(ops.asDouble(oItems.get(oOff + i + 1)))
-                    s2 += float(ops.asDouble(items.get(off + i + 2))) * float(ops.asDouble(oItems.get(oOff + i + 2)))
-                    s3 += float(ops.asDouble(items.get(off + i + 3))) * float(ops.asDouble(oItems.get(oOff + i + 3)))
+                    s0 += float(ops.asDouble(items.get(off + i * st))) * float(ops.asDouble(oItems.get(oOff + i * oSt)))
+                    s1 += float(ops.asDouble(items.get(off + (i + 1) * st))) * float(ops.asDouble(oItems.get(oOff + (i + 1) * oSt)))
+                    s2 += float(ops.asDouble(items.get(off + (i + 2) * st))) * float(ops.asDouble(oItems.get(oOff + (i + 2) * oSt)))
+                    s3 += float(ops.asDouble(items.get(off + (i + 3) * st))) * float(ops.asDouble(oItems.get(oOff + (i + 3) * oSt)))
                     i += 4
                 )
                 var sum = (s0 + s1) + (s2 + s3)
                 while i < slen do (
-                    sum += float(ops.asDouble(items.get(off + i))) * float(ops.asDouble(oItems.get(oOff + i)))
+                    sum += float(ops.asDouble(items.get(off + i * st))) * float(ops.asDouble(oItems.get(oOff + i * oSt)))
                     i += 1
                 )
                 vals.FloatVal(sum)
@@ -210,13 +202,13 @@ export def evalSliceMethod = fn io (
             )
             checkRange(start, endIdx, slen)
             def coerced = coerceElem(arr.elemTag, arr.elemTypeVal, arr.nestedDims, arr.elemNullable, valArg)
-            for i in start..<endIdx do (items.set(off + i, coerced))
+            for i in start..<endIdx do (items.set(off + i * st, coerced))
             vals.NULL_VAL
         )
         case "get" or "at" then (
             def idx = ops.asInt(args.get(0))
             checkIdx(idx, slen)
-            items.get(off + idx)
+            items.get(off + idx * st)
         )
         case "hashCode" then (vals.IntVal(ops.valHash(sl, hook)))
         case "mismatch" then (
@@ -224,10 +216,11 @@ export def evalSliceMethod = fn io (
             if same(sl, other) then (return vals.IntVal(-1))
             def oItems = vals.arrayItems(other.backing)
             def oOff = other.offset
+            def oSt = other.stride
             def oLen = other.length
             def minLen = if slen < oLen then (slen) else (oLen)
             for i in 0..<minLen do (
-                if not ops.valEqual(items.get(off + i), oItems.get(oOff + i), hook) then (
+                if not ops.valEqual(items.get(off + i * st), oItems.get(oOff + i * oSt), hook) then (
                     return vals.IntVal(i)
                 )
             )
@@ -237,12 +230,12 @@ export def evalSliceMethod = fn io (
             if arr.elemTag == "double" then (
                 def alpha = ops.asDouble(args.get(0))
                 for i in 0..<slen do (
-                    items.set(off + i, vals.DoubleVal(ops.asDouble(items.get(off + i)) * alpha))
+                    items.set(off + i * st, vals.DoubleVal(ops.asDouble(items.get(off + i * st)) * alpha))
                 )
             ) else (
                 def alpha = float(ops.asDouble(args.get(0)))
                 for i in 0..<slen do (
-                    items.set(off + i, vals.FloatVal(float(ops.asDouble(items.get(off + i))) * alpha))
+                    items.set(off + i * st, vals.FloatVal(float(ops.asDouble(items.get(off + i * st))) * alpha))
                 )
             )
             vals.NULL_VAL
@@ -251,26 +244,14 @@ export def evalSliceMethod = fn io (
             def idx = ops.asInt(args.get(0))
             checkIdx(idx, slen)
             def coerced = coerceElem(arr.elemTag, arr.elemTypeVal, arr.nestedDims, arr.elemNullable, args.get(1))
-            items.set(off + idx, coerced)
+            items.set(off + idx * st, coerced)
             vals.NULL_VAL
         )
         case "size" then (vals.IntVal(slen))
-        case "slice" or "sliceMut" then (
-            def start = ops.asInt(args.get(0))
-            def endIdx = ops.asInt(args.get(1))
-            checkRange(start, endIdx, slen)
-            vals.SliceVal(arr, off + start, endIdx - start)
-        )
-        case "sliceLen" or "sliceLenMut" then (
-            def start = ops.asInt(args.get(0))
-            def len = ops.asInt(args.get(1))
-            checkLen(start, len, slen)
-            vals.SliceVal(arr, off + start, len)
-        )
-        case "splitAt" or "splitAtMut" then (splitSlice(arr, off, slen, ops.asInt(args.get(0))))
+        case "splitAt" or "splitAtMut" then (splitSlice(arr, off, slen, st, ops.asInt(args.get(0))))
         case "toArray" then (
             def copy = list of Val ()
-            for i in 0..<slen do (copy.add(items.get(off + i)))
+            for i in 0..<slen do (copy.add(items.get(off + i * st)))
             vals.newArrayVal(arr.elemTag, arr.elemTypeVal, arr.nestedDims, copy, arr.elemNullable)
         )
         case "toString" then (vals.StringVal(ops.formatVal(sl, hook)))
@@ -278,10 +259,11 @@ export def evalSliceMethod = fn io (
         else (
             def bw = byteWidth(name)
             if arr.elemTag == "byte" and bw > 0 then (
+                if st != 1 and bw > 1 then (vals.runtimeError("java.lang.IllegalArgumentException: requires a contiguous unit-stride byte slice"))
                 def reqOff = ops.asInt(args.get(0))
                 checkLen(reqOff, bw, slen)
                 def shifted = list of Val ()
-                shifted.add(vals.IntVal(off + reqOff))
+                shifted.add(vals.IntVal(off + reqOff * st))
                 for ai in 1..<args.size() do (shifted.add(args.get(ai)))
                 def bres = bbin.tryEvalByteBinary(items, name, freeze(shifted))
                 if bres != null then (return bres)

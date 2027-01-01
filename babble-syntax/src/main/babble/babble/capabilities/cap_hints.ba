@@ -71,9 +71,27 @@ export def hasTypedParam = fn (f: ast.FnExpr): bool -> (
     false
 )
 
-# The part of an array that `slice` gives, which has the same elements.
+# Whether the annotation says `shared` or `unique` itself.
+export def namesOwnership = fn (t: ast.TypeAst?): bool -> (
+    match t
+        case is ast.QualTypeAst then (t.ownership != ast.CapOwn.NONE or namesOwnership(t.inner))
+        case is ast.ParenTypeAst then (namesOwnership(t.inner))
+        else (false)
+)
+
+# The methods of an array or a slice that give a view, which has the same elements (BIP108-D7).
 export def isArrayView = fn (methodName: string): bool -> (
-    methodName == "slice" or methodName == "sliceMut" or methodName == "asSlice"
+    match if methodName.endsWith("Mut") then (methodName.substring(0, methodName.length() - 3)) else (methodName)
+        case "asSlice" or "slice" or "sliceAxis" or "select" or "transpose" or "permute" or "flattenView" or "reshapeView" or "splitAt" or "chunks" then (
+            true
+        )
+        else (false)
+)
+
+# What a view of an array that the program holds as `recvCap` allows.
+export def arrayViewCap = fn (methodName: string, recvCap: cm.Capability?): cm.Capability? -> (
+    if recvCap == null or methodName.startsWith("chunks") then (return null)
+    if methodName.endsWith("Mut") and cm.isMut(recvCap) then (cm.Capability.MUT_BORROWED) else (cm.Capability.CONST_BORROWED)
 )
 
 export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: string, h: sub.NominalHierarchy): bool -> (

@@ -45,6 +45,7 @@ export def TensorShape = record (items: list of ShapeItem)
 
 export def SCALAR_SHAPE = TensorShape(list())
 export def DYN_RANK_SHAPE = TensorShape(list(SpreadItem(null)))
+export def DYN_1D_SHAPE = TensorShape(list(AxisItem(null, DIM_DYN)))
 
 export def hasDyn = fn (d: DimExpr): bool -> (
     match d
@@ -110,6 +111,20 @@ export def formatPath = fn (root: string, fields: list of string): string -> (
         sb.append(f)
     )
     sb.toString()
+)
+
+# The names in a path such as `cfg.net.width`.
+export def splitPath = fn (path: string): shared list of string -> (
+    def out = list of string ()
+    var from = 0
+    while true do (
+        def dot = path.indexOf(".", from)
+        if dot < 0 then (break)
+        out.add(path.substring(from, dot))
+        from = dot + 1
+    )
+    out.add(path.substring(from))
+    freeze(out)
 )
 
 export def formatDim = fn (d: DimExpr): string -> (
@@ -813,6 +828,14 @@ export def checkShapeSubtype = fn (
         )
     )
     ShapeCheck(false, "E0240", "Tensor shape mismatch: expected " + formatShape(sup) + ", got " + formatShape(sub))
+)
+
+# `shape` with every axis dynamic and without labels; its rank stays.
+export def widenAxes = fn (shape: TensorShape): TensorShape -> (
+    if shapeIsDynRank(shape) then (return shape)
+    def out = list of ShapeItem ()
+    for it in shape.items do (out.add(if it is AxisItem then (AxisItem(null, DIM_DYN)) else (it)))
+    TensorShape(freeze(out))
 )
 
 export def joinShapes = fn (a: TensorShape, b: TensorShape, constraints: list of DimConstraint): TensorShape -> (

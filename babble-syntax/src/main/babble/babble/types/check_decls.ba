@@ -17,6 +17,8 @@ def fac = import("babble/types/factory_check.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def nar = import("babble/types/narrowing.ba")
+def seqArgs = import("babble/types/seq_args.ba")
+def seq = import("babble/types/seq_calls.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 
 def Span = tok.Span
@@ -127,6 +129,11 @@ export def checkCollectionCall = fn io (
     scope: mut shared env.TypeScope,
     expected: shared m.TType?
 ): shared m.TType -> (
+    if kind == ast.CoreCollectionKind.ARRAY then (
+        def made: shared m.TType? = if targs.size() == 1 then (m.TGeneric("array", targs)) else (null)
+        def several = seq.checkFactory(host, made, args, span, scope)
+        if several != null then (return host.recordExprType(span, several))
+    )
     if host.shouldEmitWarnings() then (hyg.checkCollectionDupes(kind, args, host.getDiags(), scope))
     def elemTs = list of m.TType ()
     var fromT: shared m.TType? = null
@@ -149,8 +156,9 @@ export def checkCollectionCall = fn io (
             )
             else ()
     )
-    def result = tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, host.getHierarchy())
-    fac.check(kind, targs, args, freeze(types), span, result, host.getHierarchy(), host.getDiags())
+    def raw = tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, host.getHierarchy())
+    def result = if kind == ast.CoreCollectionKind.ARRAY then (seq.withFactoryExtent(host, raw, args, span, scope)) else (raw)
+    fac.check(kind, targs, args, freeze(types), span, raw, host.getHierarchy(), host.getDiags())
     host.recordExprType(span, result)
 )
 
@@ -166,6 +174,13 @@ export def checkTypedCollectionCall = fn io (
     def h = host.getHierarchy()
     def diags = host.getDiags()
     def resilient = host.isResilient()
+    if kind == ast.CoreCollectionKind.ARRAY and callee.typeArgs.size() >= 2 then (
+        def made = tr.resolveSeqType("array", callee.typeArgs, scope, h, diags, resilient)
+        if made is m.TGeneric and made.shape != null then (return host.recordExprType(span, seq.checkFactory(host, made, args, span, scope) otherwise made))
+        if not (made is m.TGeneric) then (return host.recordExprType(span, m.T_UNKNOWN))
+        def one = checkCollectionCall(host, kind, made.args, args, span, scope, expected)
+        return host.recordExprType(span, if one is m.TGeneric then (m.TGeneric(one.base, one.args, one.shape, made.argCaps)) else (one))
+    )
     def arity = tr.expectedGenericArity(kind.value)
     if arity >= 0 and callee.typeArgs.size() != arity then (
         diags.add(targ.wrongCount(arity, callee.typeArgs.size(), callee.typeArgsOpenSpan otherwise callee.span))
@@ -370,7 +385,7 @@ export def checkDefExpr = fn io (
             )
             finalT = annT
         ) else (
-            finalT = vt
+            finalT = if e.isVar then (seqArgs.widenForVar(vt)) else (vt)
         )
     )
     binding.ty = finalT
@@ -525,7 +540,8 @@ export def checkFnExpr = fn io (
         )
         def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
         host.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true, false, null, pc))
-        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, pc))
+        def lentCap = if p.paramType == null and expFn != null and pi < expFn.params.size() and expFn.params.get(pi).cap == "mut borrowed" then ("mut borrowed") else (pc)
+        ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, lentCap))
     )
     for pi in 0..<f.params.size() do (
         def p = f.params.get(pi)

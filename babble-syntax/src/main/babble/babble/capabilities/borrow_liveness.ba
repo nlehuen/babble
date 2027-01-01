@@ -171,6 +171,12 @@ def findOverlapWitness = fn (
     null
 )
 
+# Whether `ref` refers to something that belongs to `target`.
+export def overlaps = fn (heap: ah.AliasHeap, ref: ah.ValueRef, target: ah.ValueRef): bool -> (
+    if ref.moved or ref.nodes.isEmpty() or target.moved or target.nodes.isEmpty() then (return false)
+    findOverlapWitness(heap, ref.nodes, ownedReachable(heap, target.nodes)) != null
+)
+
 # Verify that no live borrowed binding or in-flight operand overlaps target's owned reachable graph (BIP053 §4.5-§4.6).
 export def checkNotBorrowed = fn (
     heap: ah.AliasHeap,

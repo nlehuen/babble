@@ -261,6 +261,38 @@ export def stripNullable = fn (t: shared TType): shared TType -> (
     t
 )
 
+def isSeqBase = fn (base: string): bool -> (base == "array" or base == "slice")
+
+# Whether `t` is an `array` or a `slice` with a known element type.
+export def isSeq = fn (t: TType): bool -> (t is TGeneric and isSeqBase(t.base) and t.args.size() == 1)
+
+# `base of (elem, shape)` for an array or a slice. One dynamic axis is the default, which is written and kept as no shape.
+export def makeSeq = fn (base: string, elem: shared TType, shape: dims.TensorShape, argCaps: shared list of string = list()): TGeneric -> (
+    TGeneric(base, list(elem), if shape == dims.DYN_1D_SHAPE then (null) else (shape), argCaps)
+)
+
+# The shape of an array or a slice: one dynamic axis when none is written.
+export def seqShape = fn (t: TGeneric): dims.TensorShape -> (t.shape otherwise dims.DYN_1D_SHAPE)
+
+export def isRank1Seq = fn (t: TType): bool -> (
+    t is TGeneric and isSeqBase(t.base) and (t.shape == null or (t.shape.items.size() == 1 and t.shape.items.get(0) is dims.AxisItem))
+)
+
+# What a `for` over an array or a slice gives: an element, or the slice that is left when the first axis is fixed.
+export def crossSection = fn (t: TGeneric): shared TType -> (
+    def shape = seqShape(t)
+    if isRank1Seq(t) then (return t.args.get(0))
+    if shape.items.isEmpty() or not (shape.items.get(0) is dims.AxisItem) or shape.items.size() == 1 then (return T_ANY)
+    def rest = list of dims.ShapeItem ()
+    for i in 1..<shape.items.size() do (rest.add(shape.items.get(i)))
+    makeSeq("slice", t.args.get(0), dims.TensorShape(freeze(rest)), viewCaps(t.argCaps, false))
+)
+
+# The capability of the elements that a view shows.
+export def viewCaps = fn (caps: shared list of string, isMut: bool): shared list of string -> (
+    if isMut or caps.isEmpty() or not caps.get(0).startsWith("mut") then (caps) else (list("const"))
+)
+
 # What every value has, whatever its type.
 export def isAnyMember = fn (name: string): bool -> (name == "toString" or name == "hashCode" or name == "equals" or name == "compareTo")
 
@@ -303,13 +335,14 @@ export def formatType = fn (t: TType): string -> (
         return sb.toString()
     )
     if t is TGeneric then (
-        if t.base == "tensor" and not t.args.isEmpty() then (
+        if (t.base == "tensor" or isSeqBase(t.base)) and not t.args.isEmpty() then (
             def elemStr = formatType(t.args.get(0))
             if t.shape == null or dims.shapeIsScalar(t.shape) then (
-                return "tensor of " + elemStr
+                return t.base + " of " + elemStr
             )
             def sb = text.StringBuilder()
-            sb.append("tensor of (")
+            sb.append(t.base)
+            sb.append(" of (")
             sb.append(elemStr)
             for item in t.shape.items do (
                 sb.append(", ")

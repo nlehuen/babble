@@ -1,0 +1,669 @@
+# Calls on multi-dimensional arrays and strided slices, and the factories that make them (BIP108), typed as
+# `ArraySliceCallTyping` and `ArraySliceViewAndBlasTyping` in babble-core do.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def dims = import("babble/types/dims.ba")
+def bnd = import("babble/types/bounds.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def se = import("babble/types/scalar_eval.ba")
+def cc = import("babble/types/call_check.ba")
+def tens = import("babble/types/tensors.ba")
+def targ = import("babble/types/type_args.ba")
+def sa = import("babble/types/seq_args.ba")
+def Span = tok.Span
+
+# Calls that are typed here whatever the rank of the receiver.
+def isViewCall = fn (name: string): bool -> (
+    match name
+        case "asSliceMut" or "chunks" or "chunksMut" or "dim" or "flattenView" or "flattenViewMut" or "isContiguous" or "permute" or "permuteMut" or "rank" or "reshapeView" or "reshapeViewMut" or "select" or "selectMut" or "shape" or "slice" or "sliceAxis" or "sliceAxisMut" or "sliceMut" or "splitAt" or "splitAtMut" or "transpose" or "transposeMut" or "withDims" then (
+            true
+        )
+        else (false)
+)
+
+def isMutView = fn (name: string): bool -> (name.endsWith("Mut"))
+
+# The methods of one array or slice.
+def SeqMethods = class (
+    def c: mut shared sa.SeqCall,
+    def callee: ast.MemberExpr,
+    def recv: m.TGeneric,
+    def expected: shared m.TType?
+) (
+    def name: string = this.callee.member
+    def elem: shared m.TType = this.recv.args.get(0)
+    def shape: dims.TensorShape = m.seqShape(this.recv)
+    def owner: string = if this.recv.base == "array" then ("Array") else ("Slice")
+    def rank: int = if dims.shapeIsFixedRank(this.shape) then (this.shape.items.size()) else (-1)
+
+    private def arg = fn (i: int): ast.Expr -> (this.c.args.get(i).value)
+
+    private def view = fn (shape: dims.TensorShape): shared m.TType -> (
+        m.makeSeq("slice", this.elem, shape, m.viewCaps(this.recv.argCaps, isMutView(this.name)))
+    )
+
+    # Which argument is the axis of a call with an optional one, such as `splitAt(mid)` and `splitAt(axis, mid)`.
+    private def leadingAxis = fn mut shared io (): int? -> (
+        if this.c.args.size() == 1 then (return 0)
+        def axis = this.c.axisOf(this.arg(0), this.shape, true)
+        if axis == null then (this.c.host.checkExpr(this.arg(1), this.c.scope, null))
+        axis
+    )
+
+    private def dim = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional("dim", 1, 1) then (return m.T_UNKNOWN)
+        def axis = this.c.axisOf(this.arg(0), this.shape, false) otherwise (return m.T_UNKNOWN)
+        def known = if this.rank >= 0 and axis >= 0 then (dims.tryConstEval(sa.dimAt(this.shape, axis))) else (null)
+        if known != null then (sa.exactInt(known)) else (sa.atLeast(0L))
+    )
+
+    private def set = fn mut shared io (): shared m.TType -> (
+        def args = this.c.args
+        if args.size() < 2 then (
+            this.c.typeAll()
+            return this.c.err("set() requires at least 1 index and 1 value argument", this.c.span)
+        )
+        for a in args do (
+            if a.label != null or a.spread then (
+                this.c.typeAll()
+                return this.c.err("Positional arguments required in set()", a.span)
+            )
+        )
+        def count = args.size() - 1
+        def isCounted = this.c.checkIndices(this.owner, ".set", this.shape, count, this.c.span)
+        this.c.check(this.arg(count), this.elem)
+        if isCounted then (m.T_VOID) else (m.T_UNKNOWN)
+    )
+
+    private def at = fn mut shared io (): shared m.TType -> (
+        if this.c.args.isEmpty() then (return this.c.err(this.name + "() requires at least 1 index argument", this.c.span))
+        for a in this.c.args do (
+            if a.label != null or a.spread then (
+                this.c.typeAll()
+                return this.c.err("Positional index arguments required in " + this.name, a.span)
+            )
+        )
+        if this.c.checkIndices(this.owner, "." + this.name, this.shape, this.c.args.size(), this.c.span) then (this.elem) else (m.T_UNKNOWN)
+    )
+
+    private def sliceAxis = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional(this.name, 2, 2) then (return m.T_UNKNOWN)
+        def axis = this.c.axisOf(this.arg(0), this.shape, true) otherwise (return m.T_UNKNOWN)
+        def s = this.c.selector(this.arg(1), this.shape, axis, false) otherwise (return m.T_UNKNOWN)
+        if this.rank < 0 then (return this.view(this.shape))
+        this.view(if axis >= 0 then (sa.withAxis(this.shape, axis, s.dim)) else (dims.widenAxes(this.shape)))
+    )
+
+    private def select = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional(this.name, 2, 2) then (return m.T_UNKNOWN)
+        if this.rank == 1 then (
+            this.c.typeAll()
+            return this.c.err(this.owner + " rank mismatch: ." + this.name + "() requires rank >= 2, got " + dims.formatShape(this.shape) + " (use .at(i) on 1-D)", this.c.span)
+        )
+        def axis = this.c.axisOf(this.arg(0), this.shape, true)
+        if axis == null then (
+            this.c.host.checkExpr(this.arg(1), this.c.scope, null)
+            return m.T_UNKNOWN
+        )
+        this.c.check(this.arg(1), m.T_INT)
+        if axis >= 0 then (this.c.checkIndex(this.owner, this.shape, axis, this.arg(1)))
+        if this.rank < 0 then (
+            # `(N, S...)` without axis 0 is `(S...)`, whatever the rank of `S` is.
+            def items = this.shape.items
+            def first = if sa.constInt(this.arg(0)) == 0 and items.size() > 1 then (items.get(0)) else (null)
+            return this.view(if first is dims.AxisItem then (sa.withoutAxis(this.shape, 0)) else (dims.DYN_RANK_SHAPE))
+        )
+        this.view(if axis >= 0 then (sa.withoutAxis(this.shape, axis)) else (sa.withoutAxis(dims.widenAxes(this.shape), 0)))
+    )
+
+    private def transpose = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional(this.name, 0, 2) then (return m.T_UNKNOWN)
+        def n = this.c.args.size()
+        if n == 1 then (return this.c.err(this.name + " expects 0 or 2 axis arguments, got 1", this.c.span))
+        if n == 0 and this.rank >= 0 and this.rank < 2 then (
+            return this.c.err("Slice rank mismatch: " + this.name + "() requires rank >= 2, got " + dims.formatShape(this.shape), this.c.span)
+        )
+        var a: int? = this.rank - 2
+        var b: int? = this.rank - 1
+        if n == 2 then (
+            a = this.c.axisOf(this.arg(0), this.shape, false)
+            b = this.c.axisOf(this.arg(1), this.shape, false)
+        )
+        if a == null or b == null then (return m.T_UNKNOWN)
+        if this.rank < 0 then (return this.view(this.shape))
+        def items = this.shape.items.copy()
+        items.set(a, this.shape.items.get(b))
+        items.set(b, this.shape.items.get(a))
+        this.view(dims.TensorShape(freeze(items)))
+    )
+
+    private def permute = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional(this.name, 1, 32) then (return m.T_UNKNOWN)
+        def seen = set of int ()
+        def items = list of dims.ShapeItem ()
+        for a in this.c.args do (
+            def axis = this.c.axisOf(a.value, this.shape, false) otherwise (return m.T_UNKNOWN)
+            if (this.rank >= 0 or sa.constInt(a.value) != null) and not seen.add(axis) then (
+                return this.c.err("Duplicate axis in " + this.name + ": " + string(axis), a.span)
+            )
+            if this.rank >= 0 then (items.add(this.shape.items.get(axis)))
+        )
+        if this.rank < 0 then (return this.view(dims.DYN_RANK_SHAPE))
+        if items.size() != this.rank then (
+            return this.c.err("Slice rank mismatch: " + this.name + " expects " + string(this.rank) + " axes, got " + string(items.size()), this.c.span)
+        )
+        this.view(dims.TensorShape(freeze(items)))
+    )
+
+    private def flattenView = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional(this.name, 0, 2) then (return m.T_UNKNOWN)
+        var start: int? = 0
+        var end: int? = this.rank - 1
+        if this.c.args.size() >= 1 then (start = this.c.axisOf(this.arg(0), this.shape, false))
+        if start == null then (return m.T_UNKNOWN)
+        if this.c.args.size() == 2 then (end = this.c.axisOf(this.arg(1), this.shape, false))
+        if end == null then (return m.T_UNKNOWN)
+        if this.rank < 0 then (return this.view(dims.DYN_RANK_SHAPE))
+        if start > end then (return this.c.err(this.name + " start axis " + string(start) + " > end axis " + string(end), this.c.span))
+        def items = list of dims.ShapeItem ()
+        for i in 0..<start do (items.add(this.shape.items.get(i)))
+        var product = sa.dimAt(this.shape, start)
+        for i in start + 1..<end + 1 do (
+            def next = sa.dimAt(this.shape, i)
+            product = if product is dims.DimDyn or next is dims.DimDyn then (dims.DIM_DYN) else (dims.simplifyDim(dims.DimBin(ast.DimBinOp.MUL, product, next)))
+        )
+        items.add(dims.AxisItem(null, product))
+        for i in end + 1..<this.rank do (items.add(this.shape.items.get(i)))
+        this.view(dims.TensorShape(freeze(items)))
+    )
+
+    private def splitAt = fn mut shared io (): shared m.TType -> (
+        if not (this.c.args.size() == 1 and this.c.args.get(0).label == "mid" and this.rank == 1) and not this.c.positional(this.name, 1, 2) then (return m.T_UNKNOWN)
+        def axis = this.leadingAxis() otherwise (return m.T_UNKNOWN)
+        def mid = this.arg(this.c.args.size() - 1)
+        this.c.check(mid, m.T_INT)
+        var left = this.shape
+        var right = this.shape
+        if this.rank >= 0 and axis >= 0 then (
+            def whole = sa.dimAt(this.shape, axis)
+            def at = this.c.dimOf(mid)
+            left = sa.withAxis(this.shape, axis, at otherwise dims.DIM_DYN)
+            right = sa.withAxis(this.shape, axis, if at == null or whole is dims.DimDyn then (dims.DIM_DYN) else (dims.simplifyDim(dims.DimBin(ast.DimBinOp.SUB, whole, at))))
+        ) else if this.rank >= 0 then (
+            left = dims.widenAxes(this.shape)
+            right = left
+        )
+        def cap = if isMutView(this.name) then ("mut") else ("const")
+        m.TGeneric("tuple", list(this.view(left), this.view(right)), null, list(cap, cap))
+    )
+
+    private def chunks = fn mut shared io (): shared m.TType -> (
+        if not (this.c.args.size() == 1 and this.c.args.get(0).label == "chunkSize" and this.rank == 1) and not this.c.positional(this.name, 1, 2) then (return m.T_UNKNOWN)
+        def axis = this.leadingAxis() otherwise (return m.T_UNKNOWN)
+        this.c.check(this.arg(this.c.args.size() - 1), m.T_INT)
+        def chunk = if this.rank < 0 then (dims.DYN_RANK_SHAPE) else if axis >= 0 then (sa.withAxis(this.shape, axis, dims.DIM_DYN)) else (dims.widenAxes(this.shape))
+        m.TGeneric("list", list(this.view(chunk)), null, list(if isMutView(this.name) then ("mut") else ("const")))
+    )
+
+    private def copyTo = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional("copyTo", 1, 4) then (return m.T_UNKNOWN)
+        def dst = this.arg(0)
+        def got = this.c.host.checkExpr(dst, this.c.scope, null)
+        if m.isUnknown(got) then (return m.T_VOID)
+        if not (got is m.TGeneric) or not m.isSeq(got) then (return this.c.err("copyTo expects a mut array or mut slice destination, got " + m.formatType(got), dst.span))
+        if not this.c.fits(dst, m.TGeneric(got.base, got.args), m.TGeneric(got.base, list(this.elem))) then (return m.T_UNKNOWN)
+        if this.c.args.size() > 1 then (
+            for i in 1..<this.c.args.size() do (this.c.host.checkExpr(this.arg(i), this.c.scope, null))
+            return this.c.err("Offset/length arguments on copyTo are only supported on 1-D arrays/slices; slice N-D views first", this.c.span)
+        )
+        if this.c.sameShapes(this.shape, m.seqShape(got)) then (m.T_VOID) else (m.T_UNKNOWN)
+    )
+
+    # --- BLAS ---
+
+    # The shape of an operand that holds the elements of the receiver; null when it holds others.
+    private def operand = fn mut shared io (i: int, want: dims.TensorShape): dims.TensorShape? -> (
+        def hint = m.makeSeq("slice", this.elem, want)
+        def got = this.c.host.checkExpr(this.arg(i), this.c.scope, hint)
+        if m.isUnknown(got) then (return dims.DYN_RANK_SHAPE)
+        if got is m.TGeneric and m.isSeq(got) and got.args.get(0) == this.elem then (return m.seqShape(got))
+        this.c.fits(this.arg(i), got, hint)
+        null
+    )
+
+    private def wantRank = fn mut shared (shape: dims.TensorShape, rank: int, what: string, sp: Span): bool -> (
+        if not dims.shapeIsFixedRank(shape) or shape.items.size() == rank then (return true)
+        this.c.err("Slice rank mismatch: " + what + ", got " + dims.formatShape(shape), sp)
+        false
+    )
+
+    private def match2 = fn mut shared (role: string, a: dims.TensorShape, i: int, b: dims.TensorShape, j: int): bool -> (
+        if not dims.shapeIsFixedRank(a) or not dims.shapeIsFixedRank(b) then (return true)
+        def x = sa.dimAt(a, i)
+        def y = sa.dimAt(b, j)
+        if this.c.sameDim(x, y) then (return true)
+        this.c.err("Slice shape mismatch in " + role + ": " + dims.formatDim(x) + " vs " + dims.formatDim(y), this.c.span)
+        false
+    )
+
+    private def startBlas = fn mut shared io (count: int): bool -> (
+        if sa.isBlasElement(this.elem) then (return this.c.positional(this.name, count, count))
+        this.c.err(this.name + " is only supported on slice of float or slice of double", this.c.span)
+        false
+    )
+
+    private def blas = fn mut shared io (): shared m.TType -> (
+        def bad = m.T_UNKNOWN
+        def sp = this.c.span
+        def y = this.shape
+        match this.name
+            case "dot" then (
+                if not this.startBlas(1) then (return bad)
+                def x = this.operand(0, dims.DYN_1D_SHAPE) otherwise (return bad)
+                if not this.wantRank(y, 1, "dot requires 1-D slices", sp) or not this.c.sameShapes(y, x) then (return bad)
+                return this.elem
+            )
+            case "scale" then (
+                if not this.startBlas(1) then (return bad)
+                this.c.check(this.arg(0), this.elem)
+            )
+            case "axpy" then (
+                if not this.startBlas(2) then (return bad)
+                this.c.check(this.arg(0), this.elem)
+                def x = this.operand(1, dims.widenAxes(y)) otherwise (return bad)
+                if not this.c.sameShapes(y, x) then (return bad)
+            )
+            case "gemv" then (
+                if not this.startBlas(4) then (return bad)
+                if not this.wantRank(y, 1, "gemv receiver y must be 1-D (M)", sp) then (
+                    this.c.typeAll()
+                    return bad
+                )
+                this.c.check(this.arg(0), this.elem)
+                def a = this.operand(1, sa.DYN_2D)
+                def x = this.operand(2, dims.DYN_1D_SHAPE)
+                this.c.check(this.arg(3), this.elem)
+                if a == null or x == null then (return bad)
+                if not this.wantRank(a, 2, "gemv matrix a must be 2-D (M, K)", this.arg(1).span) then (return bad)
+                if not this.wantRank(x, 1, "gemv vector x must be 1-D (K)", this.arg(2).span) then (return bad)
+                if not this.match2("gemv row dimension M", y, 0, a, 0) or not this.match2("gemv inner dimension K", a, 1, x, 0) then (return bad)
+            )
+            case "ger" then (
+                if not this.startBlas(3) then (return bad)
+                if not this.wantRank(y, 2, "ger receiver a must be 2-D (M, N)", sp) then (
+                    this.c.typeAll()
+                    return bad
+                )
+                this.c.check(this.arg(0), this.elem)
+                def u = this.operand(1, dims.DYN_1D_SHAPE)
+                def v = this.operand(2, dims.DYN_1D_SHAPE)
+                if u == null or v == null then (return bad)
+                if not this.wantRank(u, 1, "ger vector x must be 1-D (M)", this.arg(1).span) then (return bad)
+                if not this.wantRank(v, 1, "ger vector y must be 1-D (N)", this.arg(2).span) then (return bad)
+                if not this.match2("ger row dimension M", y, 0, u, 0) or not this.match2("ger column dimension N", y, 1, v, 0) then (return bad)
+            )
+            else (
+                if not this.startBlas(4) then (return bad)
+                if not this.wantRank(y, 2, "gemm receiver c must be 2-D (M, N)", sp) then (
+                    this.c.typeAll()
+                    return bad
+                )
+                this.c.check(this.arg(0), this.elem)
+                def a = this.operand(1, sa.DYN_2D)
+                def b = this.operand(2, sa.DYN_2D)
+                this.c.check(this.arg(3), this.elem)
+                if a == null or b == null then (return bad)
+                if not this.wantRank(a, 2, "gemm matrix a must be 2-D (M, K)", this.arg(1).span) then (return bad)
+                if not this.wantRank(b, 2, "gemm matrix b must be 2-D (K, N)", this.arg(2).span) then (return bad)
+                if not this.match2("gemm row dimension M", y, 0, a, 0) then (return bad)
+                if not this.match2("gemm column dimension N", y, 1, b, 1) or not this.match2("gemm inner dimension K", a, 1, b, 0) then (return bad)
+            )
+        m.T_VOID
+    )
+
+    # `x.withDims(f)`: `f` gets `x` with a name for each axis that is known only at run time.
+    private def withDims = fn mut shared io (): shared m.TType -> (
+        if not this.c.positional("withDims", 1, 1) then (return m.T_UNKNOWN)
+        def fresh = map of (string, dims.DimExpr) ()
+        def items = list of dims.ShapeItem ()
+        for it in this.shape.items do (
+            if it is dims.AxisItem and it.dim is dims.DimDyn then (
+                def name = "$D" + string(fresh.size())
+                fresh.put(name, dims.DIM_DYN)
+                items.add(dims.AxisItem(it.label, dims.DimVar(name)))
+            ) else (
+                items.add(it)
+            )
+        )
+        def named = m.makeSeq(this.recv.base, this.elem, dims.TensorShape(freeze(items)), this.recv.argCaps)
+        def f = this.arg(0)
+        def want = m.TFn(list(), list(m.TFnParam("x", named)), -1, this.expected otherwise m.T_UNKNOWN)
+        def got = this.c.host.checkExpr(f, this.c.scope, want)
+        if m.isUnknown(got) then (return got)
+        if not (got is m.TFn) then (return this.c.err("withDims expects a callback function, got " + m.formatType(got), f.span))
+        if got.params.size() != 1 then (return this.c.err("withDims callback must accept exactly 1 parameter", f.span))
+        def given = ast.CallArgAst(null, false, this.callee.target, this.callee.target.span)
+        def h = this.c.host.getHierarchy()
+        def res = cc.checkFnCall(got, list(given), list(named), this.c.span, this.c.scope, h, this.c.host.getDiags(), false)
+        if res == null then (return this.c.err("withDims callback parameter does not match " + m.formatType(named), f.span))
+        m.substituteDims(res, freeze(fresh), map())
+    )
+
+    def run = fn mut shared io (): shared m.TType -> (
+        match this.name
+            case "rank" then (if this.c.positional("rank", 0, 0) then (if this.rank >= 0 then (sa.exactInt(long(this.rank))) else (sa.atLeast(1L))) else (m.T_UNKNOWN))
+            case "size" then (
+                if not this.c.positional("size", 0, 0) then (return m.T_UNKNOWN)
+                def n = sa.elementCount(this.shape)
+                if n != null and n <= bnd.INT_MAX then (sa.exactInt(n)) else (sa.atLeast(0L))
+            )
+            case "shape" then (
+                if not this.c.positional("shape", 0, 0) then (return m.T_UNKNOWN)
+                m.makeSeq("array", m.T_INT, if this.rank >= 0 then (dims.TensorShape(list(dims.AxisItem(null, dims.DimConst(long(this.rank)))))) else (dims.DYN_1D_SHAPE))
+            )
+            case "isContiguous" then (if this.c.positional("isContiguous", 0, 0) then (m.T_BOOL) else (m.T_UNKNOWN))
+            case "dim" then (this.dim())
+            case "asSlice" or "asSliceMut" then (if this.c.positional(this.name, 0, 0) then (this.view(this.shape)) else (m.T_UNKNOWN))
+            case "at" or "get" then (this.at())
+            case "set" then (this.set())
+            case "slice" or "sliceMut" then (
+                def out = this.c.selectors(this.owner, this.name, this.shape) otherwise (return m.T_UNKNOWN)
+                this.view(out)
+            )
+            case "sliceAxis" or "sliceAxisMut" then (this.sliceAxis())
+            case "select" or "selectMut" then (this.select())
+            case "transpose" or "transposeMut" then (this.transpose())
+            case "permute" or "permuteMut" then (this.permute())
+            case "flattenView" or "flattenViewMut" then (this.flattenView())
+            case "reshapeView" or "reshapeViewMut" then (this.c.err(this.name + " requires explicit target shape: x." + this.name + " of (...) ()", this.c.span))
+            case "splitAt" or "splitAtMut" then (this.splitAt())
+            case "chunks" or "chunksMut" then (this.chunks())
+            case "fill" then (
+                if not this.c.positional("fill", 1, 1) then (return m.T_UNKNOWN)
+                this.c.check(this.arg(0), this.elem)
+                m.T_VOID
+            )
+            case "copyOf" then (
+                if not this.c.positional("copyOf", 0, 1) then (return m.T_UNKNOWN)
+                if this.c.args.size() == 0 then (return m.makeSeq("array", this.elem, this.shape, this.recv.argCaps))
+                this.c.typeAll()
+                this.c.err("1-arg copyOf(newLength) is only supported on 1-D arrays; use 0-arg copyOf() on N-D arrays", this.c.span)
+            )
+            case "toArray" then (if this.c.positional("toArray", 0, 0) then (m.makeSeq("array", this.elem, this.shape)) else (m.T_UNKNOWN))
+            case "copyTo" then (this.copyTo())
+            case "withDims" then (this.withDims())
+            else (this.blas())
+    )
+)
+
+# Whether the type of `recv.name(...)` is found here. A call on one axis that existed before is typed from its
+# declaration in `builtins.ba`, and `refineRank1` adds what the axis says.
+def isHere = fn (recv: m.TGeneric, name: string): bool -> (
+    if not m.isRank1Seq(recv) then (
+        return match name
+            case "equals" or "hashCode" or "toString" then (false)
+            else (true)
+    )
+    isViewCall(name) or name == "gemv" or name == "ger" or name == "gemm"
+)
+
+# Why `recv.name` is no value unless it is called at once, or null if it is one.
+export def notValue = fn (recvT: shared m.TType, name: string, isMethod: bool): string? -> (
+    def recv = m.stripNullable(recvT)
+    if not (recv is m.TGeneric) or not (m.isSeq(recv) or recv.base == "tensor") then (return null)
+    def isValue = if recv.base == "tensor" then (not isMethod) else if m.isRank1Seq(recv) then (not isViewCall(name) or name == "splitAt" or name == "splitAtMut" or name == "chunksMut") else (not isHere(recv, name))
+    if isValue then (null) else ("Method '" + name + "' on " + m.formatType(recv) + " must be called directly")
+)
+
+# The type of a call of a method of an array or a slice, or null when its declaration gives the type.
+export def checkMethod = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.CallExpr,
+    recvT: shared m.TType?,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType? -> (
+    def callee = e.callee
+    if not (callee is ast.MemberExpr) or recvT == null then (return null)
+    def recv = m.stripNullable(recvT)
+    if not (recv is m.TGeneric) or not m.isSeq(recv) or not isHere(recv, callee.member) then (return null)
+    def res = SeqMethods(sa.SeqCall(host, e.span, e.args, scope), callee, recv, expected).run()
+    if callee.safe then (m.makeNullable(res)) else (res)
+)
+
+# Whether the function that declares the type parameter `name` has an `array of name` in its signature.
+def namesArrayOf = fn (scope: env.TypeScope, name: string): bool -> (
+    def f = scope.functionDeclaring(name)
+    f != null and targ.isArrayElement(f, name)
+)
+
+# What the axis of a 1-D receiver adds to the type `res` that the declaration of a method gives.
+export def refineRank1 = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.CallExpr,
+    recvT: shared m.TType?,
+    argTypes: shared list of m.TType,
+    scope: mut shared env.TypeScope,
+    res: shared m.TType
+): shared m.TType -> (
+    def callee = e.callee
+    if not (callee is ast.MemberExpr) or recvT == null then (return res)
+    def recv = m.stripNullable(recvT)
+    if not (recv is m.TGeneric) or not m.isSeq(recv) or not m.isRank1Seq(recv) then (return res)
+    for a in e.args do (if a.spread then (return res))
+    def c = sa.SeqCall(host, e.span, e.args, scope)
+    def shape = m.seqShape(recv)
+    def owner = if recv.base == "array" then ("Array") else ("Slice")
+    def n = e.args.size()
+    def elem = recv.args.get(0)
+    def nullable = fn (t: shared m.TType): shared m.TType -> (if callee.safe then (m.makeNullable(t)) else (t))
+    match callee.member
+        case "size" then (
+            def len = sa.elementCount(shape)
+            if n == 0 and not callee.safe and len != null and len <= bnd.INT_MAX then (return sa.exactInt(len))
+        )
+        case "at" or "get" then (if n == 1 then (c.checkIndex(owner, shape, 0, e.args.get(0).value)))
+        case "set" then (if n == 2 then (c.checkIndex(owner, shape, 0, e.args.get(if e.args.get(0).label == "value" then (1) else (0)).value)))
+        case "copyOf" then (
+            if recv.base != "array" then (return res)
+            if n == 0 then (return nullable(recv))
+            if n == 1 then (return nullable(m.makeSeq("array", elem, dims.TensorShape(list(dims.AxisItem(null, c.dimOf(e.args.get(0).value) otherwise dims.DIM_DYN))), recv.argCaps)))
+        )
+        case "asSlice" then (if n == 0 then (return nullable(m.makeSeq("slice", elem, shape, m.viewCaps(recv.argCaps, false)))))
+        case "toArray" then (
+            # Without a signature that names the array, the elements could be primitives.
+            if n == 0 and recv.base == "slice" and elem is m.TTypeVar and not namesArrayOf(scope, elem.name) then (
+                return c.err("Generic array creation: array of " + elem.name, e.span)
+            )
+            if n == 0 then (return nullable(m.makeSeq("array", elem, shape)))
+        )
+        case "dot" or "axpy" or "copyTo" then (
+            def last = if n == 0 or (callee.member == "copyTo" and n != 1) then (return res) else (argTypes.get(if e.args.get(0).label == "x" then (0) else (n - 1)))
+            if last is m.TGeneric and m.isSeq(last) and not c.sameShapes(shape, m.seqShape(last)) then (return m.T_UNKNOWN)
+        )
+        else ()
+    res
+)
+
+# Whether the second argument of an array factory is another extent, or makes elements from several indices.
+def isMultiDim = fn io (host: mut shared env.CheckerHost, args: shared list of ast.CallArgAst, scope: mut shared env.TypeScope): bool -> (
+    if args.size() > 2 then (return true)
+    if args.size() < 2 or args.get(0).label == "from" or args.get(1).label != null or args.get(1).spread then (return false)
+    def second = se.unwrapSingleBlock(args.get(1).value)
+    if second is ast.FnExpr then (return second.params.size() > 1)
+    def t = host.checkExpr(second, scope, null)
+    if t is m.TFn then (t.params.size() > 1) else (m.isIntegral(t))
+)
+
+# `(array of (T, d0, ...))(...)`, or `(array of T)(d0, d1, ...)` and `array(d0, d1, ..., init: v)`; null for the
+# factories of one axis. `made` is the written type, if any.
+export def checkFactory = fn io (
+    host: mut shared env.CheckerHost,
+    made: shared m.TType?,
+    args: shared list of ast.CallArgAst,
+    span: Span,
+    scope: mut shared env.TypeScope
+): shared m.TType? -> (
+    def c = sa.SeqCall(host, span, args, scope)
+    if made is m.TGeneric and made.shape != null then (return c.makeShaped(made))
+    if not isMultiDim(host, args, scope) then (return null)
+    if made is m.TGeneric and m.isSeq(made) then (c.makeSized(made.args.get(0), made.argCaps, null)) else (c.makeSized(null, list(), null))
+)
+
+# The type `t` of a 1-D factory call, with the extent that its first argument gives.
+export def withFactoryExtent = fn io (
+    host: mut shared env.CheckerHost,
+    t: shared m.TType,
+    args: shared list of ast.CallArgAst,
+    span: Span,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    if not (t is m.TGeneric) or not m.isSeq(t) or args.isEmpty() or args.get(0).label != null or args.get(0).spread then (return t)
+    def dim = sa.SeqCall(host, span, args, scope).dimOf(args.get(0).value) otherwise (return t)
+    m.makeSeq("array", t.args.get(0), dims.TensorShape(list(dims.AxisItem(null, dim))), t.argCaps)
+)
+
+# `array.rows(...)`, and `.of(...)` of an array type with several axes; null for the other static calls.
+export def checkStatic = fn io (
+    host: mut shared env.CheckerHost,
+    made: shared m.TType,
+    name: string,
+    e: ast.CallExpr,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType? -> (
+    if not (made is m.TGeneric) or made.base != "array" then (return null)
+    def c = sa.SeqCall(host, e.span, e.args, scope)
+    if name == "rows" then (return c.makeRows(if made.args.isEmpty() then (null) else (made.args.get(0)), made.argCaps, expected))
+    if name == "of" and made.shape != null and m.isSeq(made) then (return c.makeOf(made))
+    null
+)
+
+# The type of `array.of(a, b)`, `t`, with the number of its elements.
+export def withCount = fn (t: shared m.TType, args: list of ast.CallArgAst): shared m.TType -> (
+    for a in args do (if a.spread then (return t))
+    if not (t is m.TGeneric) or not m.isSeq(t) then (return t)
+    m.makeSeq("array", t.args.get(0), dims.TensorShape(list(dims.AxisItem(null, dims.DimConst(long(args.size()))))), t.argCaps)
+)
+
+# The axes of `shape` that are named by a local with a known value, such as `def half: dim = 3`.
+def knownDims = fn (shape: dims.TensorShape, scope: env.TypeScope, h: sub.NominalHierarchy): map of (string, dims.DimExpr) -> (
+    def out = map of (string, dims.DimExpr) ()
+    for it in shape.items do (
+        if not (it is dims.AxisItem) or not (it.dim is dims.DimPath) or not it.dim.fields.isEmpty() then (continue)
+        def iv = se.evalExprBounds(ast.IdentExpr(it.dim.root, tok.Span(0, 0, 0, 0, 0, 0)), scope, h, "int")
+        if iv != null and bnd.isConstant(iv) then (out.put(it.dim.root, dims.DimConst(bnd.minVal(iv))))
+    )
+    freeze(out)
+)
+
+# `.reshapeView of (d0, ...)` and `.reshapeViewMut of (d0, ...)`, which are functions without parameters.
+export def applyReshape = fn io (
+    host: mut shared env.CheckerHost,
+    recv: m.TGeneric,
+    name: string,
+    e: ast.TypeApplyExpr,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def target = tens.parseShapeArgs(e.typeArgs, scope, h, host.getDiags()) otherwise (return m.T_UNKNOWN)
+    if dims.shapeIsScalar(target) then (
+        host.getDiags().add(env.typeErr("reshapeView target shape must have rank >= 1", e.span))
+        return m.T_UNKNOWN
+    )
+    def shape = m.seqShape(recv)
+    def known = knownDims(target, scope, h)
+    if not dims.shapeHasDyn(shape) and not dims.shapeHasDyn(target) and not dims.productsEqual(dims.substituteShape(shape, known, map()), dims.substituteShape(target, known, map()), h.snapshotDimConstraints()) then (
+        host.getDiags().add(env.typeErr("reshapeView element-count mismatch: cannot reshape " + dims.formatShape(shape) + " to " + dims.formatShape(target), e.span))
+        return m.T_UNKNOWN
+    )
+    m.TFn(list(), list(), -1, m.makeSeq("slice", recv.args.get(0), target, m.viewCaps(recv.argCaps, isMutView(name))))
+)
+
+# The place that `recv.at(i, j) = v` writes, or null when `recv` is no array, slice or tensor.
+export def checkIndexedTarget = fn io (
+    host: mut shared env.CheckerHost,
+    lhs: ast.CallExpr,
+    recvT: shared m.TType?,
+    scope: mut shared env.TypeScope
+): shared m.TType? -> (
+    if recvT == null then (return null)
+    def recv = m.stripNullable(recvT)
+    if not (recv is m.TGeneric) then (return null)
+    def c = sa.SeqCall(host, lhs.span, lhs.args, scope)
+    if recv.base == "tensor" then (
+        c.typeAll()
+        return c.err("Cannot assign to .at() on immutable " + m.formatType(recv) + " (use mut array or mut slice)", lhs.span)
+    )
+    if not m.isSeq(recv) then (return null)
+    def owner = if recv.base == "array" then ("Array") else ("Slice")
+    if c.checkIndices(owner, ".at", m.seqShape(recv), lhs.args.size(), lhs.span) then (recv.args.get(0)) else (m.T_UNKNOWN)
+)
+
+# Calls of tensors that select axes as slices do (BIP108-D7); null for the other calls.
+export def checkTensorView = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.CallExpr,
+    recvT: shared m.TType?,
+    scope: mut shared env.TypeScope
+): shared m.TType? -> (
+    def callee = e.callee
+    if not (callee is ast.MemberExpr) or recvT == null then (return null)
+    def recv = m.stripNullable(recvT)
+    if not (recv is m.TGeneric) or recv.base != "tensor" or recv.args.size() != 1 then (return null)
+    def c = sa.SeqCall(host, e.span, e.args, scope)
+    def elem = recv.args.get(0)
+    # Without a shape, the checker did not find the rank, which is not the same as `dyn...`: nothing is said then.
+    def isKnown = recv.shape != null
+    def shape = recv.shape otherwise dims.DYN_RANK_SHAPE
+    def isFixed = dims.shapeIsFixedRank(shape)
+    def made = fn (s: dims.TensorShape): shared m.TType -> (
+        def t = m.TGeneric("tensor", list(elem), if isKnown then (s) else (null))
+        if callee.safe then (m.makeNullable(t)) else (t)
+    )
+    match callee.member
+        case "at" then (
+            for a in e.args do (if a.label != null or a.spread then (return null))
+            if isFixed and shape.items.isEmpty() then (
+                c.typeAll()
+                return c.err("Tensor rank mismatch: at() requires rank >= 1, got " + m.formatType(recv) + " (use .item())", e.span)
+            )
+            if e.args.isEmpty() then (return c.err("Tensor.at() requires at least 1 index argument", e.span))
+            if not c.checkIndices("Tensor", "Tensor.at", shape, e.args.size(), e.span) then (return m.T_UNKNOWN)
+            if callee.safe then (m.makeNullable(elem)) else (elem)
+        )
+        case "slice" then (
+            def out = c.selectors("Tensor", "slice", shape) otherwise (return m.T_UNKNOWN)
+            made(out)
+        )
+        case "sliceAxis" then (
+            if not c.positional("tensor.sliceAxis", 2, 2) then (return m.T_UNKNOWN)
+            def axis = c.axisOf(e.args.get(0).value, shape, false) otherwise (return m.T_UNKNOWN)
+            def s = c.selector(e.args.get(1).value, shape, axis, false) otherwise (return m.T_UNKNOWN)
+            made(if isFixed and axis >= 0 then (sa.withAxis(shape, axis, s.dim)) else (shape))
+        )
+        case "select" then (
+            if not c.positional("tensor.select", 2, 2) then (return m.T_UNKNOWN)
+            def axis = c.axisOf(e.args.get(0).value, shape, false) otherwise (return m.T_UNKNOWN)
+            c.check(e.args.get(1).value, m.T_INT)
+            c.checkIndex("Tensor", shape, axis, e.args.get(1).value)
+            made(if isFixed and axis >= 0 then (sa.withoutAxis(shape, axis)) else (dims.DYN_RANK_SHAPE))
+        )
+        case "asSlice" then (
+            if not c.positional("tensor.asSlice", 0, 0) then (return m.T_UNKNOWN)
+            if not isKnown then (return m.T_UNKNOWN)
+            m.makeNullable(m.makeSeq("slice", elem, shape))
+        )
+        case "toArray" then (
+            if not c.positional("tensor.toArray", 0, 0) then (return m.T_UNKNOWN)
+            if isFixed and shape.items.isEmpty() then (return c.err("Tensor rank mismatch: toArray() requires rank >= 1, got " + m.formatType(recv) + " (use .item())", e.span))
+            if not isKnown then (return m.T_UNKNOWN)
+            def t = m.makeSeq("array", elem, shape)
+            if callee.safe then (m.makeNullable(t)) else (t)
+        )
+        else (null)
+)

@@ -1027,11 +1027,23 @@ export def EffectChecker = class (
     ): void -> (
         accum.hasSideEffect = true
         def lhs = expr.lhs
-        def slot = if lhs is ast.CallExpr and lhs.callee is ast.MemberExpr and not lhs.callee.safe and lhs.callee.member == "at" and lhs.args.size() == 1 and not lhs.args.get(0).spread then (lhs.callee.target) else (null)
+        def slot = if lhs is ast.CallExpr and lhs.callee is ast.MemberExpr and not lhs.callee.safe and lhs.callee.member == "at" and not lhs.args.isEmpty() and not lhs.args.get(0).spread then (lhs.callee.target) else (null)
         def slotT = if slot != null then (m.stripNullable(this.exprTypeOf(slot.span))) else (m.T_UNKNOWN)
         def isFixed = slotT is m.TGeneric and (slotT.base == "array" or slotT.base == "slice")
         def isConcreteList = slot != null and slotT is m.TGeneric and slotT.base == "list" and ebnd.defaultCollectionKindOf(this.flow, slot, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy) == "list"
-        if slot != null and lhs is ast.CallExpr and (isFixed or isConcreteList) then (
+        if slot != null and lhs is ast.CallExpr and isFixed and lhs.args.size() > 1 then (
+            this.walkExpr(slot, scope, accum, false)
+            for a in lhs.args do (this.walkExpr(a.value, scope, accum, false))
+            this.walkExpr(expr.value, scope, accum, false)
+            this.chargeCompound(expr, scope, accum)
+            if not ecol.areNdIndicesProven(slotT, lhs.args, lhs.args.size(), this.spanTypes) then (
+                accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(slot, "at")))
+            ) else if not ecol.isPrimitiveElemType(slotT) then (
+                accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+            )
+            return
+        )
+        if slot != null and lhs is ast.CallExpr and lhs.args.size() == 1 and (isFixed or isConcreteList) then (
             def index = lhs.args.get(0).value
             this.walkExpr(slot, scope, accum, false)
             this.walkExpr(index, scope, accum, false)

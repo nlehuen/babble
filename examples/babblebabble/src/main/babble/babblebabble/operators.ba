@@ -6,6 +6,7 @@ def math = import("std/math")
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
 def vals = import("values.ba")
+def nv = import("nd_view.ba")
 def fsOps = import("flagset_ops.ba")
 
 def Val = vals.Val
@@ -146,7 +147,10 @@ export def describeVal = fn (v: Val): string -> (
     if v is vals.InstanceVal then (return v.cls.name)
     if v is vals.ClassVal then (return v.name)
     if v is vals.InterfaceVal then (return v.name)
-    if v is vals.ArrayVal then (return "array of " + nestedArrayTag(v.elemTag))
+    if v is vals.ArrayVal then (
+        def elem = nestedArrayTag(v.elemTag)
+        return if v.dims != null then ("array of (" + elem + ", " + nv.showExtents(v.dims) + ")") else ("array of " + elem)
+    )
     if v is vals.RangeVal then (return "range")
     if v is vals.FlagSetVal then (
         def s = v.schema
@@ -350,13 +354,25 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
         )
         return v.cls.name + "@" + string(v.cls.id)
     )
+    if nv.extentsOf(v) != null then (
+        def sb = text.StringBuilder()
+        sb.append("[")
+        var isFirst = true
+        for part in nv.crossSections(v) do (
+            if not isFirst then (sb.append(", "))
+            isFirst = false
+            sb.append(formatVal(part, hook))
+        )
+        sb.append("]")
+        return sb.toString()
+    )
     if v is vals.SliceVal then (
         def items = vals.arrayItems(v.backing)
         def sb = text.StringBuilder()
         sb.append("[")
         for i in 0..<v.length do (
             if i > 0 then (sb.append(", "))
-            sb.append(formatVal(items.get(v.offset + i), hook))
+            sb.append(formatVal(items.get(v.offset + i * v.stride), hook))
         )
         sb.append("]")
         return sb.toString()
@@ -521,11 +537,19 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         )
         return h
     )
+    if nv.extentsOf(v) != null then (
+        def w = nv.viewOf(v)!
+        def items = vals.arrayItems(w.arr)
+        var h = 1
+        for d in w.dims do (h = 31 * h + d)
+        for at in nv.positions(w) do (h = 31 * h + valHash(items.get(at), hook))
+        return h
+    )
     if v is vals.SliceVal then (
         def items = vals.arrayItems(v.backing)
         var h = 1
         for i in 0..<v.length do (
-            h = 31 * h + keyHash(items.get(v.offset + i), hook)
+            h = 31 * h + keyHash(items.get(v.offset + i * v.stride), hook)
         )
         return h
     )
@@ -670,6 +694,7 @@ def primitiveTag = fn (a: vals.ArrayVal): string -> (
     if a.nestedDims > 0 or a.elemNullable then (return "")
     match a.elemTag
         case "byte" or "short" or "int" or "long" or "float" or "double" or "bool" or "char" then (a.elemTag)
+        case "float16" or "bfloat16" then (if a.dims == null then ("") else (a.elemTag))
         else ("")
 )
 
@@ -696,12 +721,14 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         return sa.enumCls.id == sb.enumCls.id and a.bits == b.bits
     )
     if a is vals.SliceVal and b is vals.SliceVal then (
-        if a.length != b.length then (return false)
+        if a.length != b.length or a.dims != b.dims then (return false)
+        def pa = nv.positions(nv.viewOf(a)!)
+        def pb = nv.positions(nv.viewOf(b)!)
         def ai = vals.arrayItems(a.backing)
         def bi = vals.arrayItems(b.backing)
         for i in 0..<a.length do (
-            def xa = ai.get(a.offset + i)
-            def xb = bi.get(b.offset + i)
+            def xa = ai.get(pa.get(i))
+            def xb = bi.get(pb.get(i))
             if xa is vals.DoubleVal and xb is vals.DoubleVal then (
                 if math.doubleToBits(xa.v) != math.doubleToBits(xb.v) then (return false)
             ) else if xa is vals.FloatVal and xb is vals.FloatVal then (
@@ -713,7 +740,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         return true
     )
     if a is vals.ArrayVal and b is vals.ArrayVal then (
-        if not sameArrayStorage(a, b) then (return false)
+        if not sameArrayStorage(a, b) or a.dims != b.dims then (return false)
         def ai = vals.arrayItems(a)
         def bi = vals.arrayItems(b)
         if ai.size() != bi.size() then (return false)

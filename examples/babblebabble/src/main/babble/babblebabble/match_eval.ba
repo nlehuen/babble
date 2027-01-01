@@ -125,6 +125,7 @@ def matchDestructure = fn io (
 
     # 2. Array destructuring: is array (a, b, ...rest)
     if target is vals.ArrayVal then (
+        if target.dims != null then (return null)
         def n = vals.arrayItems(target).size()
         def k = argPats.size()
         if restPat == null then (

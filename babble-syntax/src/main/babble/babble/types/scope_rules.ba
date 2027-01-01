@@ -77,10 +77,10 @@ def isOverloadOfFunctions = fn (v: ast.Expr?): bool -> (
 def isAssignable = fn (lhs: ast.Expr): bool -> (
     if lhs is ast.IdentExpr then (return true)
     if lhs is ast.MemberExpr then (return not lhs.safe)
-    if not (lhs is ast.CallExpr) or lhs.args.size() != 1 then (return false)
+    if not (lhs is ast.CallExpr) or lhs.args.isEmpty() then (return false)
+    for arg in lhs.args do (if arg.spread or arg.label != null then (return false))
     def callee = lhs.callee
-    def arg = lhs.args.get(0)
-    callee is ast.MemberExpr and callee.member == "at" and not callee.safe and not arg.spread and arg.label == null
+    callee is ast.MemberExpr and callee.member == "at" and not callee.safe
 )
 
 # Expressions that a `case` takes only in parentheses, since they would swallow what follows.

@@ -2,6 +2,7 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
+def dims = import("babble/types/dims.ba")
 def m = import("babble/types/model.ba")
 
 def mkFn = fn (params: shared list of m.TFnParam, ret: shared m.TType): m.TFn -> (
@@ -69,6 +70,64 @@ export def preludeType = fn (name: string): shared m.TType? -> (
         case "flagset" then (return m.TTypeValue(m.TGeneric("flagset", list())))
         case "args" then (return m.TGeneric("list", list(m.T_STRING)))
         else (return null)
+)
+
+# What every array and slice has whatever its number of axes (BIP108). `seq_calls.ba` gives the calls their exact types.
+def addViewMembers = fn (base: string, elem: shared m.TType, out: mut list of m.MemberSig): void -> (
+    def slT = m.TGeneric("slice", list(elem), dims.DYN_RANK_SHAPE)
+    def axis = p("axis", m.T_ANY)
+    def range = p("range", m.TGeneric("range", list(m.T_INT)))
+    out.add(meth("rank", list(), m.T_INT, "Number of axes."))
+    out.add(meth("dim", list(axis), m.T_INT, "Extent of an axis."))
+    out.add(meth("shape", list(), m.TGeneric("array", list(m.T_INT)), "Extents of the axes."))
+    out.add(meth("isContiguous", list(), m.T_BOOL, "Whether the elements follow each other in memory."))
+    out.add(meth("withDims", list(p("f", m.T_ANY)), m.T_UNKNOWN, "Calls f with names for the axes known only at run time."))
+    for suffix in list("", "Mut") do (
+        def kind = if suffix.isEmpty() then ("Borrowed") else ("Mutable")
+        if not suffix.isEmpty() then (out.add(meth("asSliceMut", list(), slT, "Mutable view of all elements.")))
+        out.add(meth("sliceAxis" + suffix, list(axis, range), slT, kind + " view of a range of one axis."))
+        out.add(meth("select" + suffix, list(axis, p("index", m.T_INT)), slT, kind + " view with one index fixed."))
+        out.add(meth("transpose" + suffix, list(pVar("axes", m.T_ANY)), slT, kind + " view with two axes swapped."))
+        out.add(meth("permute" + suffix, list(pVar("axes", m.T_ANY)), slT, kind + " view with the axes in another order."))
+        out.add(meth("flattenView" + suffix, list(pVar("axes", m.T_ANY)), slT, kind + " view with axes joined."))
+        out.add(meth("reshapeView" + suffix, list(), slT, kind + " view with another shape: `x.reshapeView" + suffix + " of (2, 3) ()`."))
+        out.add(meth("splitAt" + suffix, list(p("axisOrMid", m.T_ANY), p("mid", m.T_INT, true)), m.TGeneric("tuple", list(slT, slT)), "Splits an axis in two."))
+        out.add(meth("chunks" + suffix, list(p("axisOrSize", m.T_ANY), p("chunkSize", m.T_INT, true)), m.TGeneric("list", list(slT)), "Cuts an axis in tiles."))
+    )
+    if base == "slice" and elem is m.TPrim and (elem.name == "float" or elem.name == "double") then (
+        out.add(meth("gemv", list(p("alpha", elem), p("a", slT), p("x", slT), p("beta", elem)), m.T_VOID, "y = alpha * a * x + beta * y."))
+        out.add(meth("ger", list(p("alpha", elem), p("x", slT), p("y", slT)), m.T_VOID, "a += alpha * x * y transposed."))
+        out.add(meth("gemm", list(p("alpha", elem), p("a", slT), p("b", slT), p("beta", elem)), m.T_VOID, "c = alpha * a * b + beta * c."))
+    )
+    null
+)
+
+# The other members of an array or a slice that has not exactly one axis.
+def addNdMembers = fn (base: string, elem: shared m.TType, out: mut list of m.MemberSig): void -> (
+    def slT = m.TGeneric("slice", list(elem), dims.DYN_RANK_SHAPE)
+    def arT = m.TGeneric("array", list(elem), dims.DYN_RANK_SHAPE)
+    out.add(meth("size", list(), m.T_INT, "Number of elements."))
+    out.add(meth("at", list(pVar("indices", m.T_INT)), elem, "The element at one index for each axis, which may be assigned."))
+    out.add(meth("get", list(pVar("indices", m.T_INT)), elem, "Reads the element at one index for each axis."))
+    out.add(meth("set", list(pVar("indicesAndValue", m.T_ANY_Q)), m.T_VOID, "Writes the element at one index for each axis."))
+    out.add(meth("fill", list(p("value", elem)), m.T_VOID, "Fills with value."))
+    out.add(meth("asSlice", list(), slT, "Borrowed view of all elements."))
+    out.add(meth("slice", list(pVar("selectors", m.T_ANY)), slT, "Borrowed view: `_`, a range or an index for each axis."))
+    out.add(meth("sliceMut", list(pVar("selectors", m.T_ANY)), slT, "Mutable view: `_`, a range or an index for each axis."))
+    out.add(meth("copyTo", list(p("dst", m.T_ANY)), m.T_VOID, "Copies into an array or slice of the same shape."))
+    if base == "array" then (
+        out.add(meth("copyOf", list(), arT, "Copies into a new array of the same shape."))
+    ) else (
+        out.add(meth("toArray", list(), arT, "Copies into a new array of the same shape."))
+        if elem is m.TPrim and (elem.name == "float" or elem.name == "double") then (
+            out.add(meth("scale", list(p("alpha", elem)), m.T_VOID, "In-place scalar multiply."))
+            out.add(meth("axpy", list(p("alpha", elem), p("x", slT)), m.T_VOID, "In-place y += alpha * x."))
+        )
+    )
+    out.add(meth("equals", list(p("other", m.T_ANY_Q)), m.T_BOOL, "Same shape and elements."))
+    out.add(meth("hashCode", list(), m.T_INT, "Hash code."))
+    out.add(meth("toString", list(), m.T_STRING, "String representation."))
+    null
 )
 
 # Built-in members of core types (string, list, set, map, array, slice, range, entry, tuple, tensor, exception, scalars)
@@ -244,6 +303,11 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
             )
             case "array" or "slice" then (
                 def slT = m.TGeneric("slice", list(elem))
+                if m.isSeq(core) then (addViewMembers(core.base, elem, out))
+                if m.isSeq(core) and not m.isRank1Seq(core) then (
+                    addNdMembers(core.base, elem, out)
+                    return freeze(out)
+                )
                 out.add(meth("size", list(), m.T_INT, "Number of elements."))
                 out.add(meth("length", list(), m.T_INT, "Number of elements."))
                 out.add(meth("isEmpty", list(), m.T_BOOL, "True when empty."))
@@ -251,16 +315,9 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("at", list(p("index", m.T_INT)), elem, "Assignable l-value indexing."))
                 out.add(meth("set", list(p("index", m.T_INT), p("value", elem)), m.T_VOID, "Writes element at index."))
                 out.add(meth("fill", list(p("value", elem), p("start", m.T_INT, true), p("end", m.T_INT, true)), m.T_VOID, "Fills with value."))
-                out.add(meth("slice", list(p("start", m.T_INT, true), p("end", m.T_INT, true)), slT, "Borrowed 1-D slice."))
-                out.add(meth("sliceMut", list(p("start", m.T_INT, true), p("end", m.T_INT, true)), slT, "Mutable 1-D slice."))
-                out.add(meth("sliceLen", list(p("start", m.T_INT), p("len", m.T_INT)), slT, "Borrowed slice by offset+length."))
-                out.add(meth("sliceLenMut", list(p("start", m.T_INT), p("len", m.T_INT)), slT, "Mutable slice by offset+length."))
+                out.add(meth("slice", list(p("range", m.TGeneric("range", list(m.T_INT)))), slT, "Borrowed view of a range: `s.slice(a..<b)`."))
+                out.add(meth("sliceMut", list(p("range", m.TGeneric("range", list(m.T_INT)))), slT, "Mutable view of a range: `s.sliceMut(a..<b)`."))
                 out.add(meth("asSlice", list(), slT, "Full-length borrowed slice."))
-                out.add(meth("asSliceMut", list(), slT, "Full-length mutable slice."))
-                out.add(meth("splitAt", list(p("mid", m.T_INT)), m.TGeneric("tuple", list(slT, slT)), "Splits view."))
-                out.add(meth("splitAtMut", list(p("mid", m.T_INT)), m.TGeneric("tuple", list(slT, slT)), "Mutable split."))
-                out.add(meth("chunks", list(p("chunkSize", m.T_INT)), m.TGeneric("list", list(slT)), "Fixed-size chunks."))
-                out.add(meth("chunksMut", list(p("chunkSize", m.T_INT)), m.TGeneric("list", list(slT)), "Disjoint mutable chunks."))
                 out.add(meth("toArray", list(), m.TGeneric("array", list(elem)), "Copies to owned array."))
                 out.add(meth("copyOf", list(p("newLength", m.T_INT, true)), m.TGeneric("array", list(elem)), "Copies into new array."))
                 out.add(meth("copyOfRange", list(p("from", m.T_INT), p("to", m.T_INT)), m.TGeneric("array", list(elem)), "Copies subrange."))
@@ -355,14 +412,17 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("permute", list(pVar("axes", m.T_ANY)), dynTensor, "Permutes axes."))
                 out.add(meth("unsqueeze", list(p("axis", m.T_INT)), dynTensor, "Inserts size-1 axis."))
                 out.add(meth("squeeze", list(p("axis", m.T_ANY, true)), dynTensor, "Removes size-1 axis."))
-                out.add(meth("slice", list(p("axis", m.T_ANY), p("start", m.T_INT), p("end", m.T_INT), p("step", m.T_INT, true)), dynTensor, "Slices along axis."))
-                out.add(meth("index", list(p("axis", m.T_ANY), p("idx", m.T_INT)), dynTensor, "Selects single index along axis."))
+                out.add(meth("slice", list(pVar("selectors", m.T_ANY)), dynTensor, "Selects along every axis: `t.slice(a..<b, _, i)`."))
+                out.add(meth("sliceAxis", list(p("axis", m.T_ANY), p("range", m.TGeneric("range", list(m.T_INT)))), dynTensor, "Selects a range of one axis."))
+                out.add(meth("select", list(p("axis", m.T_ANY), p("index", m.T_INT)), dynTensor, "Fixes one index and drops its axis."))
+                out.add(meth("asSlice", list(), m.makeNullable(m.TGeneric("slice", list(elem))), "Borrowed view of the elements, or null when a slice cannot show them."))
                 out.add(meth("unfold", list(p("axis", m.T_ANY), p("size", m.T_INT), p("step", m.T_INT)), dynTensor, "Sliding window view."))
                 out.add(meth("reshape", list(pVar("dims", m.T_ANY)), dynTensor, "Reshapes tensor."))
                 out.add(meth("broadcast", list(pVar("dims", m.T_ANY)), dynTensor, "Broadcasts tensor."))
                 out.add(meth("relabel", list(pVar("axes", m.T_ANY)), dynTensor, "Relabels tensor axes."))
                 out.add(meth("cast", list(), m.T_UNKNOWN, "Casts tensor dtype."))
                 # Readout & structural updates
+                out.add(meth("at", list(pVar("idx", m.T_INT)), elem, "Reads element."))
                 out.add(meth("get", list(pVar("idx", m.T_INT)), elem, "Reads element."))
                 out.add(meth("item", list(), elem, "Reads 0-D scalar element."))
                 out.add(meth("contiguous", list(), core, "Returns contiguous copy if strided."))

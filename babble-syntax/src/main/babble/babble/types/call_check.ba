@@ -97,6 +97,11 @@ def inferTypeVars = fn io (
         )
         case is m.TGeneric then (
             if not (argT is m.TGeneric) then (return)
+            if paramT.base == "tensor" and argT.base != "tensor" then (
+                def asTensor = sub.tensorView(argT)
+                if asTensor != null then (inferTypeVars(paramT, asTensor, subst, dimSubst, shapeSubst, h))
+                return
+            )
             def sameOrIter = paramT.base == argT.base or
                 (paramT.base == "Iterable" and (argT.base == "list" or argT.base == "set" or argT.base == "sortedset" or argT.base == "array" or argT.base == "slice" or argT.base == "flagset" or argT.base == "range")) or
                 (paramT.base == "set" and argT.base == "sortedset") or
@@ -108,6 +113,8 @@ def inferTypeVars = fn io (
                 )
                 if paramT.base == "tensor" and paramT.shape != null and argT.shape != null then (
                     dims.unifyShape(paramT.shape, argT.shape, dimSubst, shapeSubst, h.snapshotDimConstraints())
+                ) else if paramT.shape != null and m.isSeq(paramT) and m.isSeq(argT) then (
+                    dims.unifyShape(paramT.shape, m.seqShape(argT), dimSubst, shapeSubst, h.snapshotDimConstraints())
                 )
             )
         )
@@ -306,6 +313,16 @@ def Binder = class (
         if item.kind == ArgKind.VALUE and not isElement then (
             recordDepArg(p.name, p.paramType, a.value, at, this.dimSubst, this.rootMap, this.ctorRefs)
         )
+        def elem = targ.arrayElementVar(target)
+        if elem != null and item.kind == ArgKind.VALUE and targ.isPrimitiveArray(at) then (
+            # An array of a type parameter holds objects, so an array of numbers cannot stand for it.
+            def seq = m.stripNullable(target)
+            def isLent = not p.cap.startsWith("mut") and p.cap != "shared" and seq is m.TGeneric and (seq.argCaps.isEmpty() or seq.argCaps.get(0) != "shared")
+            def want = m.formatType(target)
+            def shown = if isLent then (want.replace("array of ", "array of borrowed ")) else (want)
+            this.fail(if isLent then ("E0306") else ("E0232"), "Type error: expected " + shown + ", got " + m.formatType(at), a.value.span)
+            return
+        )
         inferTypeVars(this.substituted(target), at, this.subst, this.dimSubst, this.shapeSubst, this.h)
         def expT = this.substituted(target)
         if item.kind == ArgKind.ELEMENT then (
@@ -414,6 +431,34 @@ def needsConversion = fn (at: shared m.TType, target: shared m.TType): bool -> (
 )
 
 # Binds call arguments against a single TFn, emitting E0220 / E0201 / E0205 if `report` is true.
+# The type that a call expects of a lambda argument, with the sizes that the arguments before it fix for the slices it
+# takes. The element types stay open: the lambda may widen them.
+export def lambdaSlot = fn io (calleeT: shared m.TType, want: shared m.TType?, args: list of ast.CallArgAst, argTypes: shared list of m.TType, h: sub.NominalHierarchy): shared m.TType? -> (
+    if not (calleeT is m.TFn) or not (want is m.TFn) then (return want)
+    var hasShape = false
+    for p in want.params do (if m.isSeq(p.paramType) and not m.isRank1Seq(p.paramType) then (hasShape = true))
+    if not hasShape then (return want)
+    def subst = map of (string, shared m.TType) ()
+    def dimSubst = map of (string, dims.DimExpr) ()
+    def shapeSubst = map of (string, dims.TensorShape) ()
+    for i in 0..<argTypes.size() do (
+        def a = args.get(i)
+        if a.spread then (break)
+        def label = a.label
+        for pi in 0..<calleeT.params.size() do (
+            def p = calleeT.params.get(pi)
+            if (if label == null then (pi == i) else (p.name == label)) then (inferTypeVars(p.paramType, argTypes.get(i), subst, dimSubst, shapeSubst, h))
+        )
+    )
+    def noRoots = map of (string, string) ()
+    def ps = list of m.TFnParam ()
+    for p in want.params do (
+        def t = if m.isSeq(p.paramType) then (applyCallSubst(p.paramType, freeze(subst.copy()), freeze(dimSubst.copy()), freeze(shapeSubst.copy()), noRoots)) else (p.paramType)
+        ps.add(m.TFnParam(p.name, t, p.hasDefault, p.restKind, p.cap))
+    )
+    m.TFn(want.typeParams, freeze(ps), want.kwOnlyStart, want.ret)
+)
+
 export def checkFnCall = fn io (
     fnType: m.TFn,
     args: list of ast.CallArgAst,
@@ -616,11 +661,15 @@ export def resolveOverloadCall = fn io (
     callSpan: Span,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
-    diags: mut shared list of env.TypeDiag
+    diags: mut shared list of env.TypeDiag,
+    onChosen: fn io (shared m.TFn): void = fn io (_: shared m.TFn): void -> ()
 ): shared m.TType -> (
     for alt in ov.alts do (
         def r = checkFnCall(alt, args, argList, callSpan, scope, h, diags, false)
-        if r != null then (return r)
+        if r != null then (
+            onChosen(alt)
+            return r
+        )
     )
     var hasDynArg = false
     for a in args do (if a.spread then (hasDynArg = true))
