@@ -310,7 +310,10 @@ final class TypeProjections {
         Type.anyMatch(
                 pattern,
                 t -> {
-                    if (t instanceof Type.Array arr && !Type.isPrimitiveScalar(arr.element())) {
+                    if (t instanceof Type.Array arr
+                            && arr.shape().isFixedRank()
+                            && arr.shape().fixedRank() == 1
+                            && !Type.isPrimitiveScalar(arr.element())) {
                         Type sub = substitute(algebra, arr.element(), env);
                         if (Type.isPrimitiveScalar(sub)) {
                             found[0] =

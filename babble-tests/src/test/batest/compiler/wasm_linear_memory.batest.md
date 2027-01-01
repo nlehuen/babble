@@ -159,7 +159,7 @@ def linDot = fn (n: int): float -> (
     def a = array of float (n)
     def b = array of float (n)
     for i in 0..<n do (a.at(i) = float(i); b.at(i) = 1.0f)
-    a.slice(0, n).dot(b.slice(0, n))
+    a.slice(0..<n).dot(b.slice(0..<n))
 )
 assert(linDot(16) == 120.0f)
 ```

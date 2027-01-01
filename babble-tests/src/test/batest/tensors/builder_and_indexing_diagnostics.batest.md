@@ -83,7 +83,7 @@ print(bc((tensor of (float, 1, 3)).ones()))
 # skip babblebabble: has no tensor runtime
 def m = (tensor of (float, 4)).ones()
 var k = 0; k = 2
-print("" + m.topk(0, k).get(0).dim(0) + "," + m.unfold(0, k, 1).dim(0) + "," + m.repeatInterleave(0, k).dim(0) + "," + m.slice(0, k, 4).dim(0))
+print("" + m.topk(0, k).get(0).dim(0) + "," + m.unfold(0, k, 1).dim(0) + "," + m.repeatInterleave(0, k).dim(0) + "," + m.sliceAxis(0, k..<4).dim(0))
 ```
 
 ```stdout
@@ -134,21 +134,6 @@ error[E0220]: Wrong number of arguments for tensor.rand: expected 0..1, got 2
    |
  1 | (tensor of (float, 2)).rand(1L, 2L)
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-```
-
-## Error: fromArray wrong arg count
-
-```babble
-# skip babblebabble: accepts an invalid program
-(tensor of (float, 2)).fromArray()
-```
-
-```diagnostic
-error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1..2, got 0
-  --> <input>:1:1
-   |
- 1 | (tensor of (float, 2)).fromArray()
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: fromMmap too few args
@@ -667,20 +652,19 @@ error[E0205]: Axis 99 out of bounds for rank 1
    |                    ^^
 ```
 
-## Error: slice bad axis
+## Error: sliceAxis bad axis
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
-t.slice(99, 0, 2)
+t.sliceAxis(99, 0..<2)
 ```
 
 ```diagnostic
 error[E0205]: Axis 99 out of bounds for rank 1
-  --> <input>:2:9
+  --> <input>:2:13
    |
- 2 | t.slice(99, 0, 2)
-   |         ^^
+ 2 | t.sliceAxis(99, 0..<2)
+   |             ^^
 ```
 
 ## Error: matmul mismatched labeled contracted axes

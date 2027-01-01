@@ -1,4 +1,4 @@
-# BIP077-I2: field-chain narrowing, def destructuring, class SROA, .at(), and shaped fromUnique
+# BIP077-I2: field-chain narrowing, def destructuring, class SROA, and .at()
 
 ## Immutable def field-chain narrowing with if, and, or, and is
 
@@ -198,48 +198,6 @@ error[E0306]: Cannot assign to .at() through const borrowed reference
    |
  2 |     a.at(0) = 1
    |     ^^^^^^^^^^^
-```
-
-## N-D shaped tensor.fromUnique (static and dynamic)
-
-```babble
-# skip babblebabble: has no tensor runtime
-# skip interpreter-lean: unsupported: 'tensor'
-def b1 = array of float (6, fn (i: int): float -> (float(i + 1)))
-def t1 = (tensor of (float, 2, 3)).fromUnique(move(b1))
-assert(t1.shape().at(0) == 2 and t1.get(1, 2) == 6.0f)
-def b2 = array of float (6, fn (i: int): float -> (float(i)))
-def t2 = (tensor of (float, dyn, dyn)).fromUnique(move(b2), 3, 2)
-assert(t2.shape().at(0) == 3 and t2.get(2, 1) == 5.0f)
-```
-
-## Shaped tensor.fromUnique length mismatch throws at runtime
-
-```babble
-# skip interpreter-lean: unsupported: 'tensor'
-def bad = array of float (5)
-var threw = false
-try ((tensor of (float, dyn, dyn)).fromUnique(move(bad), 2, 3)) catch _ (threw = true)
-assert(threw)
-```
-
-## Shaped tensor.fromUnique rejects dynamic 2-D shape without explicit dims
-
-```babble
-# skip babblebabble: accepts an invalid program
-# skip interpreter-lean: expects a compile-time diagnostic
-def f = fn (): void -> (
-    def buf: mut unique array of float = array of float (6)
-    def _ = (tensor of (float, dyn, dyn)).fromUnique(move(buf))
-)
-```
-
-```diagnostic
-error[E0220]: fromUnique requires 2 dimension argument(s) for dynamic shape (dyn, dyn)
-  --> <input>:3:13
-   |
- 3 |     def _ = (tensor of (float, dyn, dyn)).fromUnique(move(buf))
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Compound assignment on `.at()` across all arithmetic and bitwise operators
@@ -514,7 +472,7 @@ error[E0101]: No such name: unknownVar
 def Box = class (var v: int) ()
 def useSlice = fn (s: slice of int): int -> (s.size())
 def run = fn (n: int): int -> (
-    def a = array of int (4); def s = a.slice(0, 3); def esc = useSlice(s)
+    def a = array of int (4); def s = a.slice(0..<3); def esc = useSlice(s)
     def b = Box(n); def lst = list(freeze(b)); lst.get(0).v + esc
 )
 assert(run(5) == 8)
@@ -528,8 +486,8 @@ def Holder = class (def raw: any, def buf: array of int) ()
 def run = fn (n: int): int -> (
     def a = (array of int).of(1, 2, 3, 4)
     def h = Holder(n, (array of int).of(1, 2, 3, 4))
-    var s = a.slice(0, 2); s = a.slice(1, 3)
-    def hs = (array of float16).of(float16(1.0), float16(2.0)).slice(0, 2)
+    var s = a.slice(0..<2); s = a.slice(1..<3)
+    def hs = (array of float16).of(float16(1.0), float16(2.0)).slice(0..<2)
     h.buf.at(0) + s.get(0) + hs.size()
 )
 assert(run(7) == 5)
@@ -672,6 +630,7 @@ assert(run(6) == 12)
 ## A type test on a field in a loop runs before the reads that need it
 
 ```babble
+# skip interpreter-lean: unsupported: 'is'
 def Node = interface ()
 def Id = record (name: string) implements Node
 def Num = record (id: int) implements Node
@@ -689,6 +648,7 @@ assert(f(Call(Num(1), list(1, 2))) == 0 and f(Call(Id("mv"), list(5, 2))) == 7)
 ## A type test on a field of `this` in a loop runs before the calls that need it
 
 ```babble
+# skip interpreter-lean: unsupported: 'is'
 def Cell = class (def v: any) (
   def count = fn (n: int): int -> (
     var hits = 0

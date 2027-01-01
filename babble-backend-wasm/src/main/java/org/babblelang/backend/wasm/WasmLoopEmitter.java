@@ -671,7 +671,10 @@ public final class WasmLoopEmitter {
         if (comp == double.class) return PrimitiveKind.DOUBLE;
         if (comp == boolean.class) return PrimitiveKind.BOOL;
         if (comp == char.class) return PrimitiveKind.CHAR;
-        return PrimitiveKind.NONE;
+        // In a generic function the elements of a slice can be primitives.
+        return t.kind() == LoweringTargets.ForKind.SLICE && comp == Object.class
+                ? null
+                : PrimitiveKind.NONE;
     }
 
     private static void emitRawArrayGet(WasmCodeBuilder c, PrimitiveKind ek, int backingType) {

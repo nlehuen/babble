@@ -59,7 +59,6 @@ final class TensorTypes {
                     "slice",
                     "sliceAxis",
                     "select",
-                    "index",
                     "unfold",
                     // Readout & structural updates
                     "at",
@@ -112,17 +111,7 @@ final class TensorTypes {
                     "dotScalar");
 
     private static final Set<String> CORE_TENSOR_FACTORIES =
-            Set.of(
-                    "zeros",
-                    "ones",
-                    "eye",
-                    "full",
-                    "of",
-                    "rand",
-                    "fromArray",
-                    "fromUnique",
-                    "fromMmap",
-                    "builder");
+            Set.of("zeros", "ones", "eye", "full", "of", "rand", "fromMmap", "builder");
 
     private static final Set<String> UNAPPLIED_TENSOR_STATICS =
             Set.of(
@@ -133,8 +122,6 @@ final class TensorTypes {
                     "of",
                     "arange",
                     "rand",
-                    "fromArray",
-                    "fromUnique",
                     "fromMmap",
                     "builder",
                     "concat",

@@ -16,6 +16,7 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.analysis.types.PureOperatorRules;
 import org.babblelang.analysis.types.TensorTypeAlgebra;
@@ -734,7 +735,6 @@ final class ArraySliceCallTyping {
             case "slice", "sliceMut" ->
                     callSlice(
                             checker,
-                            recv,
                             isArray,
                             elem,
                             elemCap,
@@ -1071,12 +1071,10 @@ final class ArraySliceCallTyping {
 
     /**
      * Multi-axis {@code .slice(s0, ...)} / {@code .sliceMut(s0, ...)} supporting {@code _}, {@code
-     * range of int}, and rank-reducing {@code int} selectors (plus legacy 1-D 2-int {@code
-     * slice(start, end)} during migration).
+     * range of int}, and rank-reducing {@code int} selectors.
      */
     private static Type callSlice(
             TypeChecker checker,
-            Type recv,
             boolean isArray,
             Type elem,
             Capability elemCap,
@@ -1088,36 +1086,6 @@ final class ArraySliceCallTyping {
         if (args.isEmpty()) {
             checker.warn(name + "() requires at least 1 selector argument", ctx);
             return Type.ERROR;
-        }
-        // Legacy 1-D 2-int `a.slice(start, end)` / `s.slice(start, end)` (including named
-        // start/end)
-        if (shape.isFixedRank()
-                && shape.fixedRank() == 1
-                && args.size() == 2
-                && !isUnderscoreWildcard(checker, args.get(0).value())
-                && !isUnderscoreWildcard(checker, args.get(1).value())) {
-            Type coreFn = org.babblelang.analysis.model.CoreMemberRegistry.memberType(recv, name);
-            if (coreFn != null) {
-                checker.walk.types.put(ctx.callee(), coreFn);
-                Type res = checker.callSolver.call(coreFn, ctx, null, true);
-                if (res == Type.ERROR) {
-                    return Type.ERROR;
-                }
-                AstExpr s0 = args.get(0).value();
-                AstExpr s1 = args.get(1).value();
-                if ("end".equals(args.get(0).label())) {
-                    s0 = args.get(1).value();
-                    s1 = args.get(0).value();
-                }
-                DimExpr outDim = computeRangeSpanDim(checker, s0, s1, false, 1L);
-                TensorShape outShape =
-                        new TensorShape(
-                                List.of(
-                                        new ShapeItem.Axis(
-                                                ((ShapeItem.Axis) shape.items().getFirst()).label(),
-                                                outDim)));
-                return new Type.Slice(elem, outShape, viewElemCap(elemCap, mut));
-            }
         }
         for (AstExpr.CallArg a : args) {
             if (a.label() != null || a.spread()) {
@@ -1144,7 +1112,10 @@ final class ArraySliceCallTyping {
                             + " selector(s) for "
                             + shape
                             + ", got "
-                            + args.size(),
+                            + args.size()
+                            + (shape.fixedRank() == 1 && args.size() == 2
+                                    ? " (write a range: ." + name + "(start..<end))"
+                                    : ""),
                     ctx);
             return Type.ERROR;
         }
@@ -1432,6 +1403,9 @@ final class ArraySliceCallTyping {
                 long count = diff <= 0 ? 0L : (diff + stepConst - 1L) / stepConst;
                 return new DimExpr.Const(count);
             }
+            if (lo.hasDyn() || endExcl.hasDyn()) {
+                return TensorShape.DYN_DIM;
+            }
             if (stepConst == 1L) {
                 DimExpr diff =
                         (lc.isPresent() && lc.getAsLong() == 0L)
@@ -1449,10 +1423,23 @@ final class ArraySliceCallTyping {
         return TensorShape.DYN_DIM;
     }
 
+    /** True if {@code expr} has the same value when it is read again right away. */
+    private static boolean readsSameTwice(AstExpr expr) {
+        return switch (CallableTyper.unwrapSingleExprBlocks(expr)) {
+            case AstExpr.Ident _ -> true;
+            case AstExpr.Select s -> !s.safe() && readsSameTwice(s.target());
+            case AstExpr.Binary b -> readsSameTwice(b.left()) && readsSameTwice(b.right());
+            case AstExpr e -> TensorCallTyping.extractConstInt(e).isPresent();
+        };
+    }
+
     /** Recognizes `(base + C)` vs `base` even when `base` is an unrefined `int` expression. */
     private static Long trySyntacticFixedDiff(AstExpr loExpr, AstExpr hiExpr) {
         AstExpr lo = CallableTyper.unwrapSingleExprBlocks(loExpr);
         AstExpr hi = CallableTyper.unwrapSingleExprBlocks(hiExpr);
+        if (!readsSameTwice(lo)) {
+            return null;
+        }
         String loText = AstText.compact(lo);
         if (hi instanceof AstExpr.Binary bin && bin.op() == AstExpr.BinaryOp.ADD) {
             OptionalLong rc = TensorCallTyping.extractConstInt(bin.right());
@@ -1499,6 +1486,45 @@ final class ArraySliceCallTyping {
     }
 
     /**
+     * Whether the function that declares {@code elem} names an {@code array of elem} in its
+     * signature. Calls then reject a primitive for {@code elem}, which a slice alone would let
+     * through, and the elements of the copy are objects.
+     */
+    private static boolean canMakeArrayOf(TypeChecker checker, TypeVar elem, AstNode at) {
+        for (AstExpr.Fn fn = checker.enclosingFunction(at);
+                fn != null;
+                fn = checker.enclosingFunction(fn)) {
+            List<AstType.TypeParam> typeParams =
+                    fn.typeParams().isEmpty() && checker.parent(fn) instanceof AstExpr.Def def
+                            ? def.typeParams()
+                            : fn.typeParams();
+            boolean declares =
+                    typeParams.stream()
+                            .anyMatch(p ->
+                                    p instanceof AstType.TypeParam.Named n
+                                            && n.name().equals(elem.name()));
+            if (!declares) {
+                continue;
+            }
+            ScopeNode scope = checker.scopeOf(fn.body());
+            return (fn.returnType() != null
+                            && namesArrayOf(
+                                    checker.annotator.annotation(fn.returnType(), scope), elem))
+                    || fn.params().stream()
+                            .filter(p -> p.type() != null)
+                            .anyMatch(p ->
+                                    namesArrayOf(
+                                            checker.annotator.annotation(p.type(), scope), elem));
+        }
+        return false;
+    }
+
+    private static boolean namesArrayOf(Type type, TypeVar elem) {
+        return Type.anyMatch(
+                type, t -> t instanceof Type.Array a && a.isRank1() && a.element().equals(elem));
+    }
+
+    /**
      * Post-processes 1-D {@link org.babblelang.analysis.model.CoreMemberRegistry} calls on {@link
      * Type.Array} and {@link Type.Slice} to enforce {@code BIP108-D6} static {@code E0239} bounds
      * checks, {@code BIP108-D8} static {@code E0240} 1-D shape checks on {@code dot}/{@code
@@ -1506,12 +1532,21 @@ final class ArraySliceCallTyping {
      * {@code copyOf(newLength)} shape synthesis.
      */
     static Type postCheckRank1CoreCall(TypeChecker checker, AstExpr.Call ctx, Type result) {
-        if (result == Type.ERROR
-                || checker.walk.seqPlans.containsKey(ctx)
-                || !(ctx.callee() instanceof AstExpr.Select sel)) {
+        if (result == Type.ERROR || !(ctx.callee() instanceof AstExpr.Select sel)) {
             return result;
         }
         Type rawRecv = Type.withoutNull(checker.walk.types.get(sel.target()));
+        if (rawRecv instanceof Type.Slice
+                && Type.withoutNull(result) instanceof Type.Array copy
+                && copy.isRank1()
+                && copy.element() instanceof TypeVar elemVar
+                && !canMakeArrayOf(checker, elemVar, ctx)) {
+            checker.warn("Generic array creation: array of " + elemVar.name(), ctx);
+            return Type.ERROR;
+        }
+        if (checker.walk.seqPlans.containsKey(ctx)) {
+            return result;
+        }
         boolean isArray;
         TensorShape shape;
         Type elem;

@@ -19,6 +19,18 @@ public record SeqCallPlan(
     public static final byte SEL_RANGE = 1;
     public static final byte SEL_INDEX = 2;
 
+    /** What {@link OpKind#RAISE_BOUNDS} says: {@code .at(...)} or {@code .select(...)}. */
+    public static final int RAISE_ELEMENT = 0;
+
+    /** What {@link OpKind#RAISE_BOUNDS} says: an index in {@code .slice(...)}. */
+    public static final int RAISE_AXIS = 1;
+
+    /** What {@link OpKind#RAISE_BOUNDS} says: a range without its end. */
+    public static final int RAISE_RANGE = 2;
+
+    /** What {@link OpKind#RAISE_BOUNDS} says: a range with its end. */
+    public static final int RAISE_RANGE_TO = 3;
+
     public enum OpKind {
         // Factories
         FACTORY_DIMS,
@@ -77,7 +89,13 @@ public record SeqCallPlan(
 
         // Dynamic dimension unpacking & tensor coercion
         OP_WITH_DIMS,
-        COERCE_TO_TENSOR
+        COERCE_TO_TENSOR,
+
+        // Only from the optimizer: the fields of an array or slice, and a failed bounds check
+        RAW_DATA,
+        RAW_OFFSET,
+        RAW_STRIDE,
+        RAISE_BOUNDS
     }
 
     public static SeqCallPlan factory(OpKind kind, Type elem, TensorShape shape) {

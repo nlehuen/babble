@@ -10,7 +10,7 @@ interpreter-lean: unsupported: array LE ops and slices
 
 ```babble
 def diffPos = fn (a: array of byte, b: array of byte, n: int, k: int): int -> (
-    def m = a.sliceLen(0, n).mismatch(b.sliceLen(0, n))
+    def m = a.slice(0..<n).mismatch(b.slice(0..<n))
     if k <= 1 then (m) else (m + recurse(a, b, n, k - 1))
 )
 def run = fn (n: int): int -> (
@@ -24,14 +24,14 @@ assert(run(32) == 62)
 ```hir
 ;; hir -O0 fn=diffPos
 fn diffPos (a:obj, b:obj, n:int, k:int) -> int {pure unique}
-  (def m (slice-op MISMATCH (slice-op OF_LEN var(a) 0:int var(n)) (slice-op OF_LEN var(b) 0:int var(n))))
+  (def m (slice-op MISMATCH (slice-op OF_RANGE var(a) 0:int var(n)) (slice-op OF_RANGE var(b) 0:int var(n))))
   (if (<=:bool var(k) 1:int) (block var(m)) (block (+:int var(m) (self-recurse diffPos var(a) var(b) var(n) (-:int var(k) 1:int)))))
 ```
 
 ```hir
 ;; hir -O1,-O2 fn=diffPos
 fn diffPos (a:obj, b:obj, n:int, k:int) -> int {pure unique}
-  (def m (slice-op MISMATCH (slice-op OF_LEN var(a) 0:int var(n)) (slice-op OF_LEN var(b) 0:int var(n))))
+  (def m (slice-op MISMATCH (slice-op OF_RANGE var(a) 0:int var(n)) (slice-op OF_RANGE var(b) 0:int var(n))))
   (if (<=:bool var(k) 1:int) var(m) (+:int var(m) (self-recurse diffPos var(a) var(b) var(n) (-:int var(k) 1:int))))
 ```
 

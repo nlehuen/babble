@@ -598,3 +598,90 @@ export def forEachChunkMut = overload (
     prim.forEachChunkMutCharArray,
     prim.forEachChunkMutBoolArray
 )
+
+# --- forEachSliceMut and forEachTileMut (BIP108-D10) ---
+
+def forEachSliceMutArray of (T: Send & Sync, N: dim, S: shape) = fn threadsafe calling f (
+    dst: mut array of (shared T, N, S...),
+    f: fn threadsafe (int, mut slice of (shared T, S...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut(dst, f, threads)
+)
+
+def forEachSliceMutSlice of (T: Send & Sync, N: dim, S: shape) = fn threadsafe calling f (
+    dst: mut slice of (shared T, N, S...),
+    f: fn threadsafe (int, mut slice of (shared T, S...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut(dst, f, threads)
+)
+
+def forEachSliceMutArrays2 of (T: Send & Sync, U: Send & Sync, N1: dim, N2: dim, S1: shape, S2: shape) = fn threadsafe calling f (
+    dst1: mut array of (shared T, N1, S1...),
+    dst2: mut array of (shared U, N2, S2...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut2(dst1, dst2, f, threads)
+)
+
+def forEachSliceMutSlices2 of (T: Send & Sync, U: Send & Sync, N1: dim, N2: dim, S1: shape, S2: shape) = fn threadsafe calling f (
+    dst1: mut slice of (shared T, N1, S1...),
+    dst2: mut slice of (shared U, N2, S2...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut2(dst1, dst2, f, threads)
+)
+
+def forEachSliceMutArrays3 of (T: Send & Sync, U: Send & Sync, V: Send & Sync, N1: dim, N2: dim, N3: dim, S1: shape, S2: shape, S3: shape) = fn threadsafe calling f (
+    dst1: mut array of (shared T, N1, S1...),
+    dst2: mut array of (shared U, N2, S2...),
+    dst3: mut array of (shared V, N3, S3...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...), mut slice of (shared V, S3...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut3(dst1, dst2, dst3, f, threads)
+)
+
+def forEachSliceMutSlices3 of (T: Send & Sync, U: Send & Sync, V: Send & Sync, N1: dim, N2: dim, N3: dim, S1: shape, S2: shape, S3: shape) = fn threadsafe calling f (
+    dst1: mut slice of (shared T, N1, S1...),
+    dst2: mut slice of (shared U, N2, S2...),
+    dst3: mut slice of (shared V, N3, S3...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...), mut slice of (shared V, S3...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachSliceMut3(dst1, dst2, dst3, f, threads)
+)
+
+export def forEachSliceMut = overload (
+    forEachSliceMutArray,
+    forEachSliceMutSlice,
+    forEachSliceMutArrays2,
+    forEachSliceMutSlices2,
+    forEachSliceMutArrays3,
+    forEachSliceMutSlices3
+)
+
+def forEachTileMutArray of (T: Send & Sync, R: dim, C: dim, S: shape) = fn threadsafe calling f (
+    dst: mut array of (shared T, R, C, S...),
+    tileRows: int,
+    tileCols: int,
+    f: fn threadsafe (int, int, mut slice of (shared T, dyn, dyn, S...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachTileMut(dst, tileRows, tileCols, f, threads)
+)
+
+def forEachTileMutSlice of (T: Send & Sync, R: dim, C: dim, S: shape) = fn threadsafe calling f (
+    dst: mut slice of (shared T, R, C, S...),
+    tileRows: int,
+    tileCols: int,
+    f: fn threadsafe (int, int, mut slice of (shared T, dyn, dyn, S...)): any?,
+    threads: int = 0
+): void -> (
+    ParallelSupport.forEachTileMut(dst, tileRows, tileCols, f, threads)
+)
+
+export def forEachTileMut = overload (forEachTileMutArray, forEachTileMutSlice)

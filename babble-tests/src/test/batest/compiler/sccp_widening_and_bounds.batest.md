@@ -10,7 +10,7 @@ interpreter-lean: unsupported: 'array', 'slice', 'while', 'byte'
 
 ```babble
 def sccpEdges = fn (a: array of byte, n: int, c: bool): int -> (
-    def s = a.slice(0, a.size())
+    def s = a.slice(0..<a.size())
     var x = 1; var k = 5; var d: int = 0
     if c then (d = n) else (d = 2)
     while x < 6 do (k = 5; x += 1)
@@ -610,7 +610,7 @@ fn joinExtra (a:obj, b:obj, s:obj, c:bool, d:bool) -> int {nothrow unique}
 def boundsGet = fn (a: array of int, b: array of int): int -> (
     if a.size() < 2 or b.size() < 1 then (return 0)
     var z = 1; literally ( z = 0 )
-    def s = a.slice(0, b.at(0) % 2)
+    def s = a.slice(0..<b.at(0) % 2)
     z + s.size()
 )
 assert(boundsGet((array of int).of(1, 2), (array of int).of(1)) == 1)

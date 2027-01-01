@@ -2,6 +2,7 @@ package org.babblelang.runtime.wasm;
 
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.SeqCallPlan;
 import org.babblelang.backend.wasm.WasmCodeBuilder;
 import org.babblelang.backend.wasm.WasmInstr.SimpleOp;
 import org.babblelang.backend.wasm.WasmModule;
@@ -82,6 +83,10 @@ public final class WasmNdSeqOpsGen {
     public final int fnPermute;
     public final int fnFlattenView;
     public final int fnReshapeView;
+    public final int fnRawData;
+    public final int fnRawOffset;
+    public final int fnRawStride;
+    public final int fnRaiseBounds;
     public final int fnSplitAt;
     public final int fnChunks;
 
@@ -207,6 +212,26 @@ public final class WasmNdSeqOpsGen {
                         "nd_dim",
                         ts.internFuncType(List.of(anyNull, i32, i32), List.of(i32)),
                         List.of("seq", "axis", "line"));
+        var dRawData =
+                mod.addFunction(
+                        "nd_raw_data",
+                        ts.internFuncType(List.of(anyNull, i32), List.of(refArrBase)),
+                        List.of("seq", "line"));
+        var dRawOffset =
+                mod.addFunction(
+                        "nd_raw_offset",
+                        ts.internFuncType(List.of(anyNull, i32), List.of(i32)),
+                        List.of("seq", "line"));
+        var dRawStride =
+                mod.addFunction(
+                        "nd_raw_stride",
+                        ts.internFuncType(List.of(anyNull, i32, i32), List.of(i32)),
+                        List.of("seq", "axis", "line"));
+        var dRaiseBounds =
+                mod.addFunction(
+                        "nd_raise_bounds",
+                        ts.internFuncType(List.of(i32, i32, i32, i32), List.of()),
+                        List.of("what", "from", "bound", "line"));
         var dShape =
                 mod.addFunction(
                         "nd_shape",
@@ -337,6 +362,10 @@ public final class WasmNdSeqOpsGen {
         this.fnRank = dRank.funcIndex();
         this.fnSize = dSize.funcIndex();
         this.fnDim = dDim.funcIndex();
+        this.fnRawData = dRawData.funcIndex();
+        this.fnRawOffset = dRawOffset.funcIndex();
+        this.fnRawStride = dRawStride.funcIndex();
+        this.fnRaiseBounds = dRaiseBounds.funcIndex();
         this.fnShape = dShape.funcIndex();
         this.fnIsContiguous = dIsContig.funcIndex();
         this.fnIter = dIter.funcIndex();
@@ -376,6 +405,8 @@ public final class WasmNdSeqOpsGen {
         emitRank(dRank);
         emitSize(dSize);
         emitDim(dDim);
+        emitRawFields(dRawData, dRawOffset, dRawStride);
+        emitRaiseBounds(dRaiseBounds);
         emitShape(dShape);
         emitIsContiguous(dIsContig);
         emitIter(dIter);
@@ -1010,6 +1041,36 @@ public final class WasmNdSeqOpsGen {
                 .call(fnNormalizeAxis)
                 .localSet(ax);
         c.localGet(sh).refAsNonNull().localGet(ax).arrayGet(ts.i32ArrType);
+    }
+
+    /** The fields of an array or slice, which the optimizer keeps in locals. */
+    private void emitRawFields(
+            WasmModule.FuncDef data, WasmModule.FuncDef offset, WasmModule.FuncDef stride) {
+        data.code()
+                .localGet(0)
+                .localGet(1)
+                .call(fnToNdSliceNorm)
+                .structGet(ts.ndSliceType, NSL_BACK);
+        offset.code()
+                .localGet(0)
+                .localGet(1)
+                .call(fnToNdSliceNorm)
+                .structGet(ts.ndSliceType, NSL_OFF);
+        stride.code()
+                .localGet(0)
+                .localGet(2)
+                .call(fnToNdSliceNorm)
+                .structGet(ts.ndSliceType, NSL_ST)
+                .localGet(1)
+                .arrayGet(ts.i32ArrType);
+    }
+
+    private void emitRaiseBounds(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        c.localGet(0).i32Const(SeqCallPlan.RAISE_RANGE).op(SimpleOp.I32_LT_S).if_();
+        c.localGet(1).localGet(2).localGet(3).call(arrays.fnCheckBounds);
+        c.end();
+        emitThrowJava(c, "java.lang.IndexOutOfBoundsException: Slice range out of bounds", 3);
     }
 
     private void emitShape(WasmModule.FuncDef fn) {

@@ -217,10 +217,10 @@ println(fwd, " ", buf)
 # skip interpreter-lean: unsupported: 'slice'
 def a = array.of(0, 10, 20, 30, 40)
 def b = array.of(99, 10, 20, 35, 40)
-assert(a.slice(1, 4).mismatch(b.slice(1, 4)) == 2)
-assert(a.slice(1, 3).mismatch(b.slice(1, 3)) == -1)
-assert(a.slice(1, 4).mismatch(a.slice(1, 3)) == 2)
-println(array.of("x", "a", "b").slice(1, 3).mismatch(array.of("y", "a", "c").slice(1, 3)))
+assert(a.slice(1..<4).mismatch(b.slice(1..<4)) == 2)
+assert(a.slice(1..<3).mismatch(b.slice(1..<3)) == -1)
+assert(a.slice(1..<4).mismatch(a.slice(1..<3)) == 2)
+println(array.of("x", "a", "b").slice(1..<3).mismatch(array.of("y", "a", "c").slice(1..<3)))
 ```
 
 ```stdout
@@ -234,8 +234,8 @@ println(array.of("x", "a", "b").slice(1, 3).mismatch(array.of("y", "a", "c").sli
 def nanD = 0.0 / 0.0
 def da = array.of(9.0, nanD, 0.0)
 def db = array.of(8.0, nanD, -0.0)
-assert(da.slice(1, 3).mismatch(db.slice(1, 3)) == 1)
-assert(da.slice(1, 2).mismatch(db.slice(1, 2)) == -1)
+assert(da.slice(1..<3).mismatch(db.slice(1..<3)) == 1)
+assert(da.slice(1..<2).mismatch(db.slice(1..<2)) == -1)
 println("ok")
 ```
 
@@ -248,7 +248,7 @@ ok
 ```babble
 # skip interpreter-lean: unsupported: 'slice'
 def buf = array.of(1, 2, 3, 4, 5, 6)
-def sl = buf.sliceMut(0, 6)
+def sl = buf.sliceMut(0..<6)
 sl.copyTo(sl, dstOff: 2, srcOff: 0, len: 4)
 def back = buf.copyOf()
 sl.copyTo(sl, dstOff: 0, srcOff: 2, len: 4)

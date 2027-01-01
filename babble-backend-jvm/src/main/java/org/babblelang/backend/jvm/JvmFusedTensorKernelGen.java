@@ -12,7 +12,9 @@ import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.SeqCallPlan;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
  * Compile-time specialized JVM bytecode emitter for contiguous {@code float32} {@link
@@ -54,11 +56,18 @@ final class JvmFusedTensorKernelGen {
         }
 
         boolean[] isScalar = new boolean[nInputs];
+        // Arrays and slices that need no Tensor around them, as another input gives the shape.
+        boolean[] isSeq = new boolean[nInputs];
+        boolean hasTensor = false;
+        for (HirExpr input : inputs) {
+            hasTensor |= input.meta().kind() == PrimitiveKind.NONE && coercedSeq(input) == null;
+        }
         int firstTensorIdx = -1;
         for (int i = 0; i < nInputs; i++) {
             PrimitiveKind pk = inputs.get(i).meta().kind();
             if (pk == PrimitiveKind.NONE) {
-                if (firstTensorIdx < 0) {
+                isSeq[i] = hasTensor && coercedSeq(inputs.get(i)) != null;
+                if (firstTensorIdx < 0 && !isSeq[i]) {
                     firstTensorIdx = i;
                 }
             } else if (pk.isNumeric()) {
@@ -81,9 +90,9 @@ final class JvmFusedTensorKernelGen {
             }
         }
 
-        boolean allowReuse = fk.reuseFirstUnique() && !isScalar[0];
-        String entryDesc = buildEntryDescriptor(isScalar);
-        String key = buildCacheKey(steps, isScalar, allowReuse);
+        boolean allowReuse = fk.reuseFirstUnique() && !isScalar[0] && !isSeq[0];
+        String entryDesc = buildEntryDescriptor(isScalar, isSeq);
+        String key = buildCacheKey(steps, isScalar, isSeq, allowReuse);
 
         HirEmitter emitter = base.emitter();
         String ownerInternalName = emitter.className;
@@ -102,6 +111,7 @@ final class JvmFusedTensorKernelGen {
                     loopName,
                     steps,
                     isScalar,
+                    isSeq,
                     firstTensorIdx,
                     allowReuse,
                     hasTranscendental);
@@ -113,6 +123,8 @@ final class JvmFusedTensorKernelGen {
         for (int i = 0; i < nInputs; i++) {
             if (isScalar[i]) {
                 emitScalarAsFloat(emitter, mv, inputs.get(i));
+            } else if (isSeq[i]) {
+                emitter.emitBoxed(coercedSeq(inputs.get(i)));
             } else {
                 base.emitTensor(inputs.get(i));
             }
@@ -120,6 +132,16 @@ final class JvmFusedTensorKernelGen {
         mv.invokestatic(ownerInternalName, entryName, entryDesc);
         mc.stackKind = PrimitiveKind.NONE;
         return true;
+    }
+
+    /** The array or slice that {@code input} passes as a tensor, or null. */
+    private static HirExpr coercedSeq(HirExpr input) {
+        return input instanceof HirExpr.Intrinsic in
+                        && in.op() instanceof HirIntrinsic.NdSeqOp op
+                        && op.plan() != null
+                        && op.plan().kind() == SeqCallPlan.OpKind.COERCE_TO_TENSOR
+                ? in.receiver()
+                : null;
     }
 
     private static void emitScalarAsFloat(HirEmitter emitter, JvmCodeWriter mv, HirExpr expr) {
@@ -188,10 +210,13 @@ final class JvmFusedTensorKernelGen {
         return false;
     }
 
-    private static String buildEntryDescriptor(boolean[] isScalar) {
+    private static String buildEntryDescriptor(boolean[] isScalar, boolean[] isSeq) {
         StringBuilder sb = new StringBuilder("(");
-        for (boolean sc : isScalar) {
-            sb.append(sc ? "F" : JvmTensorEmitter.TENSOR_DESC);
+        for (int i = 0; i < isScalar.length; i++) {
+            sb.append(
+                    isScalar[i]
+                            ? "F"
+                            : isSeq[i] ? "Ljava/lang/Object;" : JvmTensorEmitter.TENSOR_DESC);
         }
         sb.append(')').append(JvmTensorEmitter.TENSOR_DESC);
         return sb.toString();
@@ -216,11 +241,14 @@ final class JvmFusedTensorKernelGen {
     }
 
     private static String buildCacheKey(
-            List<HirExpr.FusedTensorStep> steps, boolean[] isScalar, boolean allowReuse) {
+            List<HirExpr.FusedTensorStep> steps,
+            boolean[] isScalar,
+            boolean[] isSeq,
+            boolean allowReuse) {
         StringBuilder sb = new StringBuilder();
         sb.append(allowReuse ? '1' : '0').append('|');
-        for (boolean sc : isScalar) {
-            sb.append(sc ? 'F' : 'T');
+        for (int i = 0; i < isScalar.length; i++) {
+            sb.append(isScalar[i] ? 'F' : isSeq[i] ? 'S' : 'T');
         }
         for (HirExpr.FusedTensorStep st : steps) {
             sb.append('|')
@@ -245,6 +273,7 @@ final class JvmFusedTensorKernelGen {
             String loopName,
             List<HirExpr.FusedTensorStep> steps,
             boolean[] isScalar,
+            boolean[] isSeq,
             int firstTensorIdx,
             boolean allowReuse,
             boolean hasTranscendental) {
@@ -277,8 +306,11 @@ final class JvmFusedTensorKernelGen {
                 }
                 mv.invokestatic(
                         JvmTensorEmitter.BRIDGE,
-                        "checkDenseFloat",
-                        "(" + JvmTensorEmitter.TENSOR_DESC + JvmTensorEmitter.TENSOR_DESC + ")[F");
+                        isSeq[i] ? "checkDenseFloatSeq" : "checkDenseFloat",
+                        "("
+                                + (isSeq[i] ? "Ljava/lang/Object;" : JvmTensorEmitter.TENSOR_DESC)
+                                + JvmTensorEmitter.TENSOR_DESC
+                                + ")[F");
                 mv.astore(arrSlots[i]);
                 mv.aload(arrSlots[i]);
                 mv.ifnull(fallback);
@@ -352,6 +384,17 @@ final class JvmFusedTensorKernelGen {
 
         // Fallback path for broadcast / strided / mmap views
         mv.labelBinding(fallback);
+        for (int i = 0; i < nInputs; i++) {
+            if (isSeq[i]) {
+                mv.ldc("float");
+                mv.aload(i);
+                mv.invokestatic(
+                        JvmTensorEmitter.BRIDGE,
+                        "coerceSeqToTensor",
+                        "(Ljava/lang/String;Ljava/lang/Object;)" + JvmTensorEmitter.TENSOR_DESC);
+                mv.astore(i);
+            }
+        }
         emitFallbackEvalCall(mv, steps, isScalar, allowReuse);
         mv.areturn();
     }

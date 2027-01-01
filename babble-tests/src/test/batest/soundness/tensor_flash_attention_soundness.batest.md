@@ -29,10 +29,10 @@ def math = import("std/math")
 def ah = import("attn_helpers.ba")
 def ni = -1f / 0f
 def z2 = fn (r: int, c: int): shared ah.T2 -> (
-    (tensor of (float, dyn, dyn)).fromArray(array of float (r * c), r, c)
+    freeze(array of float (r, c))
 )
 def f3 = fn (a: int, b: int, c: int, v: float): shared ah.T3 -> (
-    (tensor of (float, dyn, dyn, dyn)).fromArray(array of float (a * b * c, init: v), a, b, c)
+    freeze(array of float (a, b, c, init: v))
 )
 def q22 = (tensor of (float, 2, 2)).of(1f, 0f, 0f, 1f)
 def v22 = (tensor of (float, 2, 2)).of(2f, 4f, 6f, 8f)
@@ -270,10 +270,10 @@ matmul inner dimension mismatch: [2, 2, 8] x [2, 4, 3]
 
 ```babble
 def ordDiv = fn (qBad: ah.T3, kc: ah.T3, vc: ah.T3, endK: int, z: int) -> (
-    def kV = kc.slice(0, 1, endK).transpose(0, 1)
+    def kV = kc.sliceAxis(0, 1..<endK).transpose(0, 1)
     def sc = qBad.matmul(kV.transpose(1, 2)) * 0.5f
     def ex = (sc - sc.max(2, true)).exp()
-    (ex / ex.sum(2, true)).matmul(vc.slice(0, 1, vc.dim(0) // z).transpose(0, 1))
+    (ex / ex.sum(2, true)).matmul(vc.sliceAxis(0, 1..<vc.dim(0) // z).transpose(0, 1))
 )
 discard(ordDiv(f3(2, 2, 8, 1f), f3(5, 2, 4, 1f), f3(5, 2, 4, 1f), 3, 0))
 ```

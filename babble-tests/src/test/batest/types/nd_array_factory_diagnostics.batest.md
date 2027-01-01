@@ -3,13 +3,13 @@
 References: `BIP108` (`BIP108-D3`, `BIP108-D5`, `BIP108-D6`).
 
 ```skip
-babblebabble: reports a different diagnostic; accepts an invalid program
 interpreter-lean: unsupported: 'array'; expects a compile-time diagnostic
 ```
 
 ## A shaped type needs a known element type and valid axes
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def a = array of (Missing, 2, 3)
 def b = array of (int, 2, missing)
 discard(a)
@@ -33,6 +33,7 @@ error[E0243]: Unknown dimension in tensor shape: missing
 ## A static-shape constructor accepts no size, an init value, or an index callback
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def ref = (array of (string, 2, 3))()
 def sized = (array of (int, 2, 3))(2, 3)
 def typed = (array of (int, 2, 3))(init: "x")

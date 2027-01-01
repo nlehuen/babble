@@ -1,6 +1,5 @@
 package org.babblelang.runtime.tensor;
 
-import java.lang.reflect.Array;
 import java.util.Arrays;
 import java.util.Random;
 import org.babblelang.runtime.jvm.BFloat16;
@@ -46,17 +45,6 @@ public final class TensorRuntimeBridge {
     public static Tensor rand(String dtypeName, int[] dims, Object seed) {
         Random rng = seed != null ? new Random(((Number) seed).longValue()) : null;
         return Tensor.rand(DType.fromBabbleName(dtypeName), rng, dims);
-    }
-
-    public static Tensor fromArray(String dtypeName, Object arr, int[] dims, boolean unique) {
-        DType dt = DType.fromBabbleName(dtypeName);
-        int[] actualDims =
-                (dims.length == 0 || (dims.length == 1 && dims[0] < 0))
-                        ? new int[] {Array.getLength(arr)}
-                        : dims;
-        return unique
-                ? Tensor.fromUnique(dt, arr, actualDims)
-                : Tensor.fromArray(dt, arr, actualDims);
     }
 
     public static Tensor fromMmap(
@@ -422,6 +410,24 @@ public final class TensorRuntimeBridge {
             return null;
         }
         return t.storage().floatArray();
+    }
+
+    /**
+     * Returns the {@code float[]} of an array or slice, if {@link #checkDenseFloat} would return it
+     * for the tensor that {@code seq} passes as.
+     */
+    public static float[] checkDenseFloatSeq(Object seq, Tensor first) {
+        Object raw = org.babblelang.runtime.jvm.Values.unwrap(seq);
+        if (raw == null || first == null || TensorBackend.current().isGpuBackend()) {
+            return null;
+        }
+        int[] shape = first.shapeInternal();
+        if (raw instanceof float[] arr) {
+            return shape.length == 1 && shape[0] == arr.length ? arr : null;
+        }
+        return org.babblelang.runtime.jvm.NdSeqRuntime.wholeData(raw, shape) instanceof float[] arr
+                ? arr
+                : null;
     }
 
     /**

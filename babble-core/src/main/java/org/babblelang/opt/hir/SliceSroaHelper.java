@@ -26,12 +26,12 @@ import org.babblelang.opt.HirRewriter;
  * Sub-pass 5 of {@link ScalarReplacePass}: scalar replacement of non-escaping local {@code slice of
  * T} variables ({@code BIP078-D2}, {@code BIP078-D5}).
  *
- * <p>Replaces local {@code def s = arr.slice(lo, hi)} / {@code arr.sliceLen(off, n)} / {@code
- * arr.asSlice()} variables whose only uses are {@code size}, {@code get}/{@code set}, byte-slice
- * LE/BE ops, and BLAS-1 ({@code dot}/{@code scale}/{@code axpy}) with three flat locals {@code
- * ($sl_base, $sl_off, $sl_len)}, preserving exact eager bounds validation and per-access bounds
- * checks so subsequent {@link HirSccpPass} / {@link HirLicmPass} / C2 eliminate checks inside
- * counted loops with zero {@code Slice} object allocation.
+ * <p>Replaces local {@code def s = arr.slice(lo..<hi)} / {@code arr.asSlice()} variables whose only
+ * uses are {@code size}, {@code get}/{@code set}, byte-slice LE/BE ops, and BLAS-1 ({@code
+ * dot}/{@code scale}/{@code axpy}) with three flat locals {@code ($sl_base, $sl_off, $sl_len)},
+ * preserving exact eager bounds validation and per-access bounds checks so subsequent {@link
+ * HirSccpPass} / {@link HirLicmPass} / C2 eliminate checks inside counted loops with zero {@code
+ * Slice} object allocation.
  */
 final class SliceSroaHelper {
     private static final LoweringTargets.DefTarget LEXICAL_DEF =
@@ -163,6 +163,36 @@ final class SliceSroaHelper {
         return cur;
     }
 
+    /**
+     * Drops the slices of primitives that code from a generic function uses, once inlined: its
+     * operations take the elements as objects.
+     */
+    private static void dropGenericUses(
+            HirExpr expr, Map<Integer, HirExpr.Def> defByVar, Set<Integer> candidates) {
+        if (expr == null || candidates.isEmpty()) {
+            return;
+        }
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.SliceOp op
+                && !op.elemKind().isPrimitive()) {
+            dropIfPrimitive(in.receiver(), defByVar, candidates);
+            in.args().forEach(a -> dropIfPrimitive(a, defByVar, candidates));
+        }
+        expr.forEachChild(c -> dropGenericUses(c, defByVar, candidates));
+    }
+
+    private static void dropIfPrimitive(
+            HirExpr use, Map<Integer, HirExpr.Def> defByVar, Set<Integer> candidates) {
+        if (use instanceof HirExpr.VarRead vr
+                && candidates.contains(vr.var().id())
+                && RecordLayout.unwrapOwnership(defByVar.get(vr.var().id()).value())
+                        instanceof HirExpr.Intrinsic create
+                && create.op() instanceof HirIntrinsic.SliceOp op
+                && op.elemKind().isPrimitive()) {
+            candidates.remove(vr.var().id());
+        }
+    }
+
     private static HirFunction scalarizeRound(HirFunction fn, int[] nextVarId, int[] rewrites) {
         Map<Integer, HirVar> localVars = new LinkedHashMap<>();
         collectEligibleLocalVars(fn, localVars);
@@ -176,9 +206,12 @@ final class SliceSroaHelper {
         }
         Set<Integer> candidates = new HashSet<>(defByVar.keySet());
         candidates.removeAll(disqualified);
+        for (HirExpr stmt : fn.body()) {
+            dropGenericUses(stmt, defByVar, candidates);
+        }
 
         // Fixed-point escape pruning: DOT / AXPY require BOTH slice operands to remain scalarized
-        // (either a scalarized local var or an inline OF_ARRAY/OF_RANGE/OF_LEN slice create).
+        // (either a scalarized local var or an inline OF_ARRAY/OF_RANGE slice create).
         boolean pruned = true;
         while (pruned && !candidates.isEmpty()) {
             pruned = false;
@@ -345,8 +378,7 @@ final class SliceSroaHelper {
 
     private static boolean isScalarizableCreate(LoweringTargets.SliceOpKind k) {
         return k == LoweringTargets.SliceOpKind.OF_ARRAY
-                || k == LoweringTargets.SliceOpKind.OF_RANGE
-                || k == LoweringTargets.SliceOpKind.OF_LEN;
+                || k == LoweringTargets.SliceOpKind.OF_RANGE;
     }
 
     private static void verifyStmts(
@@ -1133,9 +1165,18 @@ final class SliceSroaHelper {
                                 gt(readEnd, readArrLen, boolMeta),
                                 boolMeta);
                 stmts.add(oobGuard(cond, create, readBase, line));
+                HirExpr span =
+                        HirRangeBounds.spanOf(createIn.args().get(0), createIn.args().get(1));
                 HirExpr lenExpr =
-                        new HirExpr.Binary(
-                                HirExpr.BinaryOp.SUB, readEnd, readOff, "end", "start", intMeta);
+                        span != null && HirRangeBounds.unwrap(span) instanceof HirExpr.Const n
+                                ? n
+                                : new HirExpr.Binary(
+                                        HirExpr.BinaryOp.SUB,
+                                        readEnd,
+                                        readOff,
+                                        "end",
+                                        "start",
+                                        intMeta);
                 stmts.add(
                         new HirExpr.Def(
                                 cand.lenVar().name(),
@@ -1143,51 +1184,6 @@ final class SliceSroaHelper {
                                 cand.lenVar(),
                                 lenExpr,
                                 intMeta));
-            }
-            case OF_LEN -> {
-                HirExpr startExpr =
-                        rewriteExpr(createIn.args().get(0), fnId, plan, nextVarId, rewrites);
-                HirExpr lenExpr =
-                        rewriteExpr(createIn.args().get(1), fnId, plan, nextVarId, rewrites);
-                HirVar arrLenVar = synthVar(nextVarId, "arrLen", fnId, PrimitiveKind.INT, null);
-                localTemps.add(arrLenVar);
-                stmts.add(
-                        new HirExpr.Def(
-                                cand.offVar().name(),
-                                LEXICAL_DEF,
-                                cand.offVar(),
-                                startExpr,
-                                intMeta));
-                stmts.add(
-                        new HirExpr.Def(
-                                cand.lenVar().name(),
-                                LEXICAL_DEF,
-                                cand.lenVar(),
-                                lenExpr,
-                                intMeta));
-                stmts.add(
-                        new HirExpr.Def(
-                                arrLenVar.name(), LEXICAL_DEF, arrLenVar, arrSize, intMeta));
-                HirExpr readOff = new HirExpr.VarRead(cand.offVar(), intMeta);
-                HirExpr readLen = new HirExpr.VarRead(cand.lenVar(), intMeta);
-                HirExpr readArrLen = new HirExpr.VarRead(arrLenVar, intMeta);
-                HirExpr maxOff =
-                        new HirExpr.Binary(
-                                HirExpr.BinaryOp.SUB,
-                                readArrLen,
-                                readLen,
-                                "arrLen",
-                                "len",
-                                intMeta);
-                HirExpr cond =
-                        or(
-                                or(
-                                        lt(readOff, new HirExpr.Const(0, intMeta), boolMeta),
-                                        lt(readLen, new HirExpr.Const(0, intMeta), boolMeta),
-                                        boolMeta),
-                                gt(readOff, maxOff, boolMeta),
-                                boolMeta);
-                stmts.add(oobGuard(cond, create, readBase, line));
             }
             default -> throw new IllegalStateException("Unexpected slice create: " + create.kind());
         }

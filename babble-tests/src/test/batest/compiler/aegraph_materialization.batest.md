@@ -537,7 +537,7 @@ fn Box.run (x:int) -> int {nothrow unique}
 # skip interpreter-lean: unsupported: 'enum', 'try', 'for'
 def slIf = fn (n: int, c: bool, x: int): int -> (
     def a = array of int (n)
-    def s = if n >= 3 then (a.slice(1, n).sliceLen(0, 1)) else (a.sliceLen(0, 0))
+    def s = if n >= 3 then (a.slice(1..<n).slice(0..<1)) else (a.slice(0..<0))
     def r = (if c then (x + 1) else (1 + x)) - 1
     def l = (long(x) + 1L) - 1L
     if n < 0 then (recurse(0, c, x)) else (s.size() + r + int(l))
@@ -549,7 +549,7 @@ assert(slIf(4, true, 2) == 5)
 ;; hir -O0 fn=slIf
 fn slIf (n:int, c:bool, x:int) -> int {pure unique}
   (def a (array-new SIZE var(n)))
-  (def s (if (>=:bool var(n) 3:int) (block (slice-op SUB_LEN (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int)) (block (slice-op OF_LEN var(a) 0:int 0:int))))
+  (def s (if (>=:bool var(n) 3:int) (block (slice-op SUB_RANGE (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int)) (block (slice-op OF_RANGE var(a) 0:int 0:int))))
   (def r (-:int (if var(c) (block (+:int var(x) 1:int)) (block (+:int 1:int var(x)))) 1:int))
   (def l (-:long (+:long (proven-convert[long] var(x)) 1:long) 1:long))
   (if (<:bool var(n) 0:int) (block (tail-call slIf 0:int var(c) var(x))) (block (+:int (+:int (slice-op SIZE var(s)) var(r)) (convert.checked[int] var(l)))))
@@ -559,7 +559,7 @@ fn slIf (n:int, c:bool, x:int) -> int {pure unique}
 ;; hir -O1 fn=slIf
 fn slIf (n:int, c:bool, x:int) -> int {pure unique}
   (def a (array-new SIZE var(n)))
-  (def s (if (>=:bool var(n) 3:int) (slice-op SUB_LEN (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int) (slice-op OF_LEN var(a) 0:int 0:int)))
+  (def s (if (>=:bool var(n) 3:int) (slice-op SUB_RANGE (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int) (slice-op OF_RANGE var(a) 0:int 0:int)))
   (def r (-:int (if var(c) (+:int var(x) 1:int) (+:int var(x) 1:int)) 1:int))
   (def l (proven-convert[long] var(x)))
   (if (<:bool var(n) 0:int) (tail-call slIf 0:int var(c) var(x)) (+:int (+:int (slice-op SIZE var(s)) var(r)) (convert.checked[int] var(l))))
@@ -569,7 +569,7 @@ fn slIf (n:int, c:bool, x:int) -> int {pure unique}
 ;; hir -O2 fn=slIf
 fn slIf (n:int, c:bool, x:int) -> int {pure unique}
   (def a (array-new SIZE var(n)))
-  (def s (if (>=:bool var(n) 3:int) (slice-op SUB_LEN (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int) (slice-op OF_LEN var(a) 0:int 0:int)))
+  (def s (if (>=:bool var(n) 3:int) (slice-op SUB_RANGE (slice-op OF_RANGE var(a) 1:int var(n)) 0:int 1:int) (slice-op OF_RANGE var(a) 0:int 0:int)))
   (def l (proven-convert[long] var(x)))
   (+:int (+:int (slice-op SIZE var(s)) var(x)) (proven-convert[int] var(l)))
 ```

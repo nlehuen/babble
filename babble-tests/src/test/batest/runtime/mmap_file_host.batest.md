@@ -132,7 +132,7 @@ io.fs.writeBytes(p, freeze(d))
 def out = io.using(io.fs.mmapRead(p), fn io (mf: mut io.MappedFile): string -> (
     def w = (tensor of (float, 2, 4)).fromMmap(mf, 0L, "f32")
     def y = w.matmul((tensor of (float, 4)).of(1.0f, 2.0f, 3.0f, 4.0f))
-    def r1 = w.index(0, 1).contiguous()
+    def r1 = w.select(0, 1).contiguous()
     "" + int(y.get(0)) + "," + int(y.get(1)) + "|" + int(r1.get(0)) + "," + int(r1.get(3))
 ))
 io.fs.remove(p); print(out)

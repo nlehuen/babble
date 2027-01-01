@@ -226,7 +226,6 @@ assert(cloneRef is array of int)
 ## Error: No such name in array of int: length (use size())
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 array.of(1, 2).length
 ```
 
@@ -427,7 +426,7 @@ assert(src == (array of int).of(10, 20, 30) and dup == (array of int).of(10, 99,
 
 ```babble
 def buf = (array of int).of(1, 2, 3, 4, 5)
-buf.slice(0, 4).copyTo(buf.sliceMut(1, 5))
+buf.slice(0..<4).copyTo(buf.sliceMut(1..<5))
 assert(buf == (array of int).of(1, 1, 2, 3, 4))
 ```
 
@@ -435,7 +434,7 @@ assert(buf == (array of int).of(1, 1, 2, 3, 4))
 
 ```babble
 def buf = (array of int).of(10, 20, 30, 40, 50)
-buf.slice(1, 5).copyTo(buf.sliceMut(0, 4))
+buf.slice(1..<5).copyTo(buf.sliceMut(0..<4))
 assert(buf == (array of int).of(20, 30, 40, 50, 50))
 ```
 
@@ -463,7 +462,7 @@ assert(cs.size() == 3 and cs.get(0).size() == 2 and cs.get(2).size() == 1 and cs
 ```babble
 def a = (array of int).of(9, 1, 2, 3, 8)
 def b = (array of int).of(1, 2, 3)
-def sa = a.slice(1, 4)
+def sa = a.slice(1..<4)
 def sb = b.asSlice()
 assert(sa == sb and sa.hashCode() == sb.hashCode() and sa.toString() == "[1, 2, 3]")
 ```
@@ -473,7 +472,7 @@ assert(sa == sb and sa.hashCode() == sb.hashCode() and sa.toString() == "[1, 2, 
 ```babble
 def x = (array of double).of(1.0, 2.0, 3.0)
 def y = (array of double).of(4.0, 5.0, 6.0)
-def ys = y.sliceMut(0, 3)
+def ys = y.sliceMut(0..<3)
 def xs = x.asSlice()
 assert(xs.dot(ys) == 32.0)
 ys.scale(0.5)
@@ -485,6 +484,6 @@ assert(y == (array of double).of(4.0, 6.5, 9.0))
 
 ```babble
 def raw = (array of byte).of(byte(0x7F), byte(-1), byte(0x34), byte(0x12))
-def sub = raw.slice(1, 4)
+def sub = raw.slice(1..<4)
 assert(sub.getU8(0) == 255 and sub.getI16LE(1) == 0x1234)
 ```

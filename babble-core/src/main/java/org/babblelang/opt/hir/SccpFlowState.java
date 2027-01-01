@@ -1050,26 +1050,6 @@ final class SccpFlowState {
                     }
                 }
             }
-            case OF_LEN, SUB_LEN -> {
-                if (sliceIn.args().size() >= 2) {
-                    HirExpr lenArg = sliceIn.args().get(1);
-                    Integer sizedLike =
-                            HirRangeBounds.detectArraySizeExpr(
-                                    HirRangeBounds.unwrap(lenArg), flow.arrayLenVar);
-                    if (sizedLike != null) {
-                        flow.recordSameLength(varId, sizedLike);
-                    }
-                    IntBounds lb = exprBounds(lenArg, flow);
-                    if (lb != null
-                            && lb.isConstant()
-                            && lb.min() >= 0L
-                            && lb.min() <= Integer.MAX_VALUE) {
-                        flow.recordConstArrayLen(varId, (int) lb.min());
-                    } else if (lb != null && lb.min() > 0L) {
-                        flow.addMinArrayLen(varId, (int) Math.min(lb.min(), Integer.MAX_VALUE), 0);
-                    }
-                }
-            }
             case OF_RANGE, SUB_RANGE -> {
                 if (sliceIn.args().size() >= 2) {
                     IntBounds sb = exprBounds(sliceIn.args().get(0), flow);
@@ -1081,14 +1061,28 @@ final class SccpFlowState {
                         if (start >= 0L && len >= 0L && len <= Integer.MAX_VALUE) {
                             flow.recordConstArrayLen(varId, (int) len);
                         }
-                    } else if (sb != null && sb.isConstant() && sb.min() == 0L) {
-                        Integer sizedLike =
-                                HirRangeBounds.detectArraySizeExpr(
-                                        HirRangeBounds.unwrap(sliceIn.args().get(1)),
-                                        flow.arrayLenVar);
-                        if (sizedLike != null) {
-                            flow.recordSameLength(varId, sizedLike);
-                        }
+                        return;
+                    }
+                    // `off..<off + n` has length `n` once the slice exists: it throws for `n < 0`.
+                    HirExpr span =
+                            HirRangeBounds.spanOf(sliceIn.args().get(0), sliceIn.args().get(1));
+                    if (span == null) {
+                        return;
+                    }
+                    Integer sizedLike =
+                            HirRangeBounds.detectArraySizeExpr(
+                                    HirRangeBounds.unwrap(span), flow.arrayLenVar);
+                    if (sizedLike != null) {
+                        flow.recordSameLength(varId, sizedLike);
+                    }
+                    IntBounds lb = exprBounds(span, flow);
+                    if (lb != null
+                            && lb.isConstant()
+                            && lb.min() >= 0L
+                            && lb.min() <= Integer.MAX_VALUE) {
+                        flow.recordConstArrayLen(varId, (int) lb.min());
+                    } else if (lb != null && lb.min() > 0L) {
+                        flow.addMinArrayLen(varId, (int) Math.min(lb.min(), Integer.MAX_VALUE), 0);
                     }
                 }
             }

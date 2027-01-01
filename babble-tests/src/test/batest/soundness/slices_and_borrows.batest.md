@@ -6,7 +6,7 @@
 # skip interpreter-lean: unsupported: 'array'
 def make = fn (): slice of int -> (
     def a = array of int (3, fn (i: int): int -> (i + 1))
-    a.slice(0, 2)
+    a.slice(0..<2)
 )
 assert(make().size() == 2)
 ```
@@ -14,10 +14,9 @@ assert(make().size() == 2)
 ## Slice pins backing array against move and freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def a = array of int (3, init: 1)
-def s = a.slice(0, 2)
+def s = a.slice(0..<2)
 def f: shared array of int = freeze(a)
 assert(s.at(0) + f.at(0) == 2)
 ```
@@ -35,7 +34,7 @@ error[E0306]: Cannot freeze a: value is borrowed by s
 ```babble
 # skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
-def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0, 2))
+def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0..<2))
 def arr = array of int (4, init: 1)
 def s = cut(arr)
 def f: shared array of int = freeze(arr)
@@ -56,7 +55,7 @@ error[E0306]: Cannot freeze arr: value is borrowed by s
 ```babble
 # skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
-def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0, 2))
+def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0..<2))
 def run = fn (f: fn (mut array of int): mut slice of int, arr: mut unique array of int): int -> (
     def s = f(arr)
     def fr: shared array of int = freeze(arr)
@@ -81,7 +80,7 @@ error[E0306]: Cannot freeze arr: value is borrowed by s
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def Slicer = interface (def cut: fn (a: mut array of int): mut slice of int)
 def Impl = class () implements Slicer (
-    def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0, 2))
+    def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0..<2))
 )
 def run = fn (sl: Slicer): int -> (
     def arr = array of int (4, init: 1)
@@ -148,7 +147,7 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a field or c
 # skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def leak = fn (a: array of int): fn (): int -> (
-    def s = a.slice(0, 2)
+    def s = a.slice(0..<2)
     fn (): int -> (s.at(0))
 )
 ```
@@ -157,8 +156,8 @@ def leak = fn (a: array of int): fn (): int -> (
 error[E0304]: Borrowed parameter a escapes via outer binding s: mark parameter as shared a
   --> <input>:2:5
    |
- 2 |     def s = a.slice(0, 2)
-   |     ^^^^^^^^^^^^^^^^^^^^^
+ 2 |     def s = a.slice(0..<2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0302]: Function violates deterministic guarantee: mark function as volatile (or io)
   --> <input>:3:5
@@ -176,10 +175,9 @@ error[E0302]: Type error: expected (): int, got volatile (): int
 ## Exclusivity rejects axpy on aliased slices from same backing array
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def a = array of float (4, init: 1.0f)
-def s = a.sliceMut(0, 4)
+def s = a.sliceMut(0..<4)
 s.axpy(2.0f, s)
 ```
 
@@ -219,19 +217,22 @@ chunk.at(0)=a.at(3-ci)
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a = array of int (5, fn (i: int): int -> (i + 1))
-a.slice(0, 4).copyTo(a.sliceMut(1, 5), 0, 0, 4)
+a.slice(0..<4).copyTo(a.sliceMut(1..<5), 0, 0, 4)
 assert(a.at(0) == 1 and a.at(1) == 1 and a.at(4) == 4)
 def b = array of int (5, fn (i: int): int -> (i + 1))
-b.slice(1, 5).copyTo(b.sliceMut(0, 4), 0, 0, 4)
+b.slice(1..<5).copyTo(b.sliceMut(0..<4), 0, 0, 4)
 assert(b.at(0) == 2 and b.at(3) == 5 and b.at(4) == 5)
 ```
 
-## Slice sliceLen rejects integer addition overflow
+## Slice rejects a range whose end wraps
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a = array of int (3)
-assert(try (a.sliceLen(2147483647, 1); "ok") catch _ ("oob") == "oob")
+def cut = fn (a: array of int, off: int, n: int): string -> (
+    try (a.slice(off..<off + n); "ok") catch _ ("oob")
+)
+assert(cut(a, 2147483647, 1) == "oob")
 ```
 
 ## Compound assignment on at evaluates receiver and index once
@@ -327,8 +328,11 @@ def a = array of float (4)
 def b = array of float (4)
 var log = ""
 def bump = fn io (t: string, v: float): float -> (log = log + t; v)
-try (a.sliceLenMut(0, 4).axpy(bump("A", 1.0f), b.sliceLen(2, 5))) catch _ (log = log + "E")
-try (a.sliceLenMut(2, 5).axpy(bump("B", 1.0f), b.sliceLen(0, 4))) catch _ (log = log + "F")
+def cut = fn io (i: int, j: int, k: int, l: int, t: string): void -> (
+    a.sliceMut(i..<j).axpy(bump(t, 1.0f), b.slice(k..<l))
+)
+try (cut(0, 4, 2, 7, "A")) catch _ (log = log + "E")
+try (cut(2, 7, 0, 4, "B")) catch _ (log = log + "F")
 assert(log == "AEF")
 ```
 
@@ -337,9 +341,9 @@ assert(log == "AEF")
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def g1 = fn (a: mut array of float, b: array of float, x: mut array of double, y: array of double, k: int): float -> (
-  def d = a.asSlice().dot(b.slice(0, 2))
-  a.sliceMut(0, 2).axpy(float(k), b.slice(0, 2))
-  x.sliceMut(0, 2).axpy(double(k), y.slice(0, 2))
+  def d = a.asSlice().dot(b.slice(0..<2))
+  a.sliceMut(0..<2).axpy(float(k), b.slice(0..<2))
+  x.sliceMut(0..<2).axpy(double(k), y.slice(0..<2))
   d + a.get(0) + float(x.get(0))
 )
 assert(g1(array.of(1f, 2f), array.of(2f, 2f), array.of(1.0, 2.0), array.of(2.0, 4.0), 1) == 12f)
@@ -350,11 +354,11 @@ assert(g1(array.of(1f, 2f), array.of(2f, 2f), array.of(1.0, 2.0), array.of(2.0, 
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def g2 = fn (a: mut array of float, b: array of float, p: slice of float): float -> (
-  def sb = b.slice(0, 2)
-  a.sliceMut(0, 2).axpy(0.5f, sb)
-  a.sliceMut(0, 2).axpy(0.5f, p)
-  sb.dot(a.slice(0, 2)) + a.slice(0, 2).dot(p) + sb.dot(p)
+  def sb = b.slice(0..<2)
+  a.sliceMut(0..<2).axpy(0.5f, sb)
+  a.sliceMut(0..<2).axpy(0.5f, p)
+  sb.dot(a.slice(0..<2)) + a.slice(0..<2).dot(p) + sb.dot(p)
 )
 def v = array.of(2f, 2f)
-assert(g2(array.of(1f, 2f), v, v.slice(0, 2)) == 36f)
+assert(g2(array.of(1f, 2f), v, v.slice(0..<2)) == 36f)
 ```

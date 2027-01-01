@@ -240,7 +240,7 @@ public class WasmWebGpuRuntimeTestCase {
 
                 # 2. Broadcast binary, clamp, comparisons, where, cast (f16 / bf16 / int), >256B view slice
                 def big = tensor.arange(130).cast of float ()
-                def subView = big.slice(0, 67, 82)
+                def subView = big.sliceAxis(0, 67..<82)
                 def biasRow = tensor.arange(15).reshape of (1, 15) ().cast of float () * 0.5f
                 def colVec = subView.reshape of (15, 1) ()
                 def bcast = (colVec.broadcast of (15, 15) () + biasRow.broadcast of (15, 15) ()).clamp(68.0f, 80.0f)
@@ -393,8 +393,8 @@ public class WasmWebGpuRuntimeTestCase {
                     kc: tensor of (float, 36, 2, 32),
                     vc: tensor of (float, 36, 2, 32),
                 ): tensor of (float, 2, 3, 32) -> (
-                    def kk = kc.slice(0, 2, 35).transpose(0, 1)
-                    def vv = vc.slice(0, 2, 35).transpose(0, 1)
+                    def kk = kc.sliceAxis(0, 2..<35).transpose(0, 1)
+                    def vv = vc.sliceAxis(0, 2..<35).transpose(0, 1)
                     def sc = q.matmul(kk.transpose(1, 2)) * 0.1767767f
                     def mx = sc.max(2, true)
                     def ex = (sc - mx.broadcast of (2, 3, 33) ()).exp()
@@ -615,13 +615,13 @@ public class WasmWebGpuRuntimeTestCase {
                     )
 
                     # 2. Sub-offset row slice (non-256-byte GPU buffer offset!) + index.contiguous() + gather
-                    def wSub = w.slice(0, 1, 4)
+                    def wSub = w.sliceAxis(0, 1..<4)
                     def ysGpu = wSub.matmul(x1)
                     def ysCpu = literally (wSub.matmul(x1))
                     for r in 0..<3 do (approx(ysGpu.get(r), ysCpu.get(r)))
 
-                    def row2Gpu = w.index(0, 2).contiguous()
-                    def row2Cpu = literally (w.index(0, 2).contiguous())
+                    def row2Gpu = w.select(0, 2).contiguous()
+                    def row2Cpu = literally (w.select(0, 2).contiguous())
                     approx(row2Gpu.get(0), row2Cpu.get(0))
                     approx(row2Gpu.get(63), row2Cpu.get(63))
 
@@ -650,7 +650,7 @@ public class WasmWebGpuRuntimeTestCase {
                     )
 
                     # Row 2..4 slice forces alignedOff = 256, byte_off_rem = 32 on Q4_K (2*144 = 288)!
-                    def wSub = w.slice(0, 2, 4)
+                    def wSub = w.sliceAxis(0, 2..<4)
                     def ysGpu = wSub.matmul(x1)
                     def ysCpu = literally (wSub.matmul(x1))
                     approx(ysGpu.get(0), ysCpu.get(0))
@@ -780,7 +780,7 @@ public class WasmWebGpuRuntimeTestCase {
 
                     # §7.2: taking a view or alias prevents in-place GPUBuffer overwrite
                     def base = tensor.arange(65).cast of float () + 1.0f
-                    def viewSlice = base.slice(0, 5, 25)
+                    def viewSlice = base.sliceAxis(0, 5..<25)
                     def derived = viewSlice * 2.0f + 3.0f
                     assert(base.get(5) == 6.0f and derived.get(0) == 15.0f)
 

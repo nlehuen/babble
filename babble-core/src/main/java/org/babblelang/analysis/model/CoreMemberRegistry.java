@@ -114,15 +114,7 @@ public final class CoreMemberRegistry {
     private static final Map<CoreTypeFamily, Map<String, CoreOpSpec>> BY_FAMILY_AND_NAME;
     private static final Map<String, CoreOpSpec> SCALAR_STATIC_BY_KEY;
     private static final Set<String> SLICE_CREATION_NAMES =
-            Set.of(
-                    "asSlice",
-                    "slice",
-                    "sliceLen",
-                    "sliceMut",
-                    "sliceLenMut",
-                    "splitAt",
-                    "splitAtMut",
-                    "chunksMut");
+            Set.of("asSlice", "slice", "sliceMut", "splitAt", "splitAtMut", "chunksMut");
     private static final Set<String> BYTE_BINARY_READ_NAMES;
     private static final Set<String> BYTE_BINARY_WRITE_NAMES;
 

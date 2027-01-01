@@ -14,18 +14,6 @@ final class SliceMembers {
                         checkArity(name, args.length, 0);
                         return Slice.ofArray(array);
                     };
-            case "slice", "sliceMut" ->
-                    (rt, args, names, site) ->
-                            switch (args.length) {
-                                case 0 -> Slice.ofArray(array);
-                                case 2 -> Slice.ofRange(array, intArg(args[0]), intArg(args[1]));
-                                default -> badArity(name, args.length);
-                            };
-            case "sliceLen", "sliceLenMut" ->
-                    (rt, args, names, site) -> {
-                        checkArity(name, args.length, 2);
-                        return Slice.ofLen(array, intArg(args[0]), intArg(args[1]));
-                    };
             case "splitAt", "splitAtMut" ->
                     (rt, args, names, site) -> {
                         checkArity(name, args.length, 1);
@@ -60,20 +48,6 @@ final class SliceMembers {
                                 checkArity(name, args.length, 2);
                                 slice.set(intArg(args[0]), args[1]);
                                 return null;
-                            };
-            case "slice", "sliceMut" ->
-                    (Callable)
-                            (rt, args, names, site) ->
-                                    switch (args.length) {
-                                        case 0 -> slice;
-                                        case 2 -> slice.subRange(intArg(args[0]), intArg(args[1]));
-                                        default -> badArity(name, args.length);
-                                    };
-            case "sliceLen", "sliceLenMut" ->
-                    (Callable)
-                            (rt, args, names, site) -> {
-                                checkArity(name, args.length, 2);
-                                return slice.subLen(intArg(args[0]), intArg(args[1]));
                             };
             case "splitAt", "splitAtMut" ->
                     (Callable)

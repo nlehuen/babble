@@ -10,7 +10,6 @@ def t = (tensor of (float, 2, 3)).ones()
 ```
 
 ```skip
-babblebabble: reports a different diagnostic
 interpreter-lean: unsupported: 'array'; unsupported: 'tensor'; expects a compile-time diagnostic
 ```
 
@@ -171,6 +170,7 @@ error[E0240]: Slice rank mismatch: .select() requires rank >= 2, got (3) (use .a
 ## gemv needs a matrix operand
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def d = array of double (2)
 d.asSliceMut().gemv(1.0, d.asSlice(), d.asSlice(), 0.0)
 ```
@@ -242,6 +242,7 @@ error[E0201]: Type error: expected int, got double
 ## A factory rejects a callback with the wrong parameter count
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 array of int (2, 2, fn (r) -> (r))
 ```
 
@@ -551,4 +552,32 @@ error[E0220]: Wrong number of arguments for size: expected 0, got 1
    |
  4 | m.size(1)
    | ^^^^^^^^^
+```
+
+## Range slices are not values
+
+```babble
+def s = (v.slice)(0..<2)
+def u = (t.sliceAxis)(0, 0..<1)
+def w = t.sum
+```
+
+```diagnostic
+error[E0232]: Method 'slice' on array of (int, 3) must be called directly
+  --> <input>:4:10
+   |
+ 4 | def s = (v.slice)(0..<2)
+   |          ^^^^^^^
+
+error[E0201]: Method 'sliceAxis' on tensor of (float, 2, 3) must be called directly
+  --> <input>:5:10
+   |
+ 5 | def u = (t.sliceAxis)(0, 0..<1)
+   |          ^^^^^^^^^^^
+
+error[E0201]: Method 'sum' on tensor of (float, 2, 3) must be called directly
+  --> <input>:6:9
+   |
+ 6 | def w = t.sum
+   |         ^^^^^
 ```

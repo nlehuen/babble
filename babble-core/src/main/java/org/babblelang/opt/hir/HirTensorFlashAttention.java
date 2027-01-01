@@ -187,7 +187,6 @@ final class HirTensorFlashAttention {
                         false,
                         false,
                         false,
-                        false,
                         false);
         rewrites[0]++;
         return HirExpr.Intrinsic.tensorOp(

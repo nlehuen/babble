@@ -461,7 +461,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x * x.slice(0, 0, 1).broadcast of (2, 3) ()
+    def r = x * x.sliceAxis(0, 0..<1).broadcast of (2, 3) ()
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))

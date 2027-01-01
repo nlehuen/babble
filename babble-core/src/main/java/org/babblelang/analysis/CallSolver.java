@@ -200,6 +200,19 @@ final class CallSolver {
         if (callee instanceof Type.CoreFlagSet cf) {
             return FlagSetTypeAnnotations.callCoreFlagSet(checker, cf, ctx, expected);
         }
+        if (ctx.callee() instanceof AstExpr.Block) {
+            // (x.m)(...) calls the method as a value, like def f = x.m; f(...).
+            callee = ExpressionTyper.methodAsValue(callee);
+            AstExpr method = CallableTyper.unwrapSingleExprBlocks(ctx.callee());
+            if (callee instanceof Type.SeqMethod sm) {
+                checker.warn(ExpressionTyper.directCallOnly(sm.name(), sm.receiver()), method);
+                return Type.ERROR;
+            }
+            if (callee instanceof Type.TensorMethod tm) {
+                checker.warn(ExpressionTyper.directCallOnly(tm.name(), tm.receiver()), method);
+                return Type.ERROR;
+            }
+        }
         if (callee instanceof Type.TensorMethod tm) {
             return TensorCallTyping.call(checker, tm, ctx, expected);
         }

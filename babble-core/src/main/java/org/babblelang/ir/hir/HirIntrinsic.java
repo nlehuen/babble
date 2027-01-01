@@ -454,9 +454,7 @@ public sealed interface HirIntrinsic
                                 true,
                                 true);
                 case OF_RANGE,
-                        OF_LEN,
                         SUB_RANGE,
-                        SUB_LEN,
                         SPLIT_ARRAY_AT,
                         SPLIT_SLICE_AT,
                         CHUNKS_ARRAY,
@@ -770,7 +768,8 @@ public sealed interface HirIntrinsic
             }
             return switch (plan.kind()) {
                 case COERCE_TO_TENSOR -> hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
-                case META_RANK, META_SIZE, META_IS_CONTIGUOUS ->
+                case RAISE_BOUNDS -> IrEffect.PURE_MAY_THROW;
+                case META_RANK, META_SIZE, META_IS_CONTIGUOUS, RAW_DATA, RAW_OFFSET, RAW_STRIDE ->
                         IrEffect.read(
                                 IrEffect.AliasClass.FROZEN,
                                 isNonNull.test(receiver) && !hasCheck,

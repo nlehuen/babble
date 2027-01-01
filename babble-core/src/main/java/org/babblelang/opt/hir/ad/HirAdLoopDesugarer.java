@@ -298,7 +298,6 @@ final class HirAdLoopDesugarer extends HirAdCloner {
                         false,
                         false,
                         false,
-                        false,
                         false);
         return HirExpr.Intrinsic.tensorOp(plan, null, List.of(), args, false, in.meta());
     }

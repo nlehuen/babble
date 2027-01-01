@@ -639,7 +639,6 @@ final class TensorO2Optimizer {
                         false,
                         false,
                         false,
-                        false,
                         false);
         List<HirExpr> pairArgs = new ArrayList<>(1 + tensorArgs(norm.normOp).size());
         pairArgs.add(rExpr);
@@ -675,7 +674,6 @@ final class TensorO2Optimizer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false),
                         new HirExpr.VarRead(pairVar, ExprMeta.of(line, PrimitiveKind.NONE)),
                         List.of(),
@@ -696,7 +694,6 @@ final class TensorO2Optimizer {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -1029,7 +1026,6 @@ final class TensorO2Optimizer {
                         false,
                         false,
                         false,
-                        false,
                         false);
         HirExpr mmOp =
                 HirExpr.Intrinsic.tensorOp(
@@ -1064,7 +1060,6 @@ final class TensorO2Optimizer {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,

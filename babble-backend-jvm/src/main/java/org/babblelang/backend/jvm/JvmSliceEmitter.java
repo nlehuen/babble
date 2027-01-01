@@ -42,14 +42,6 @@ final class JvmSliceEmitter {
                 mv.invokestatic(SLICE, "ofRange", "(Ljava/lang/Object;II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
-            case OF_LEN -> {
-                emitter.emitBoxed(in.receiver());
-                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
-                c.line(ln);
-                mv.invokestatic(SLICE, "ofLen", "(Ljava/lang/Object;II)" + SLICE_DESC);
-                c.stackKind = PrimitiveKind.NONE;
-            }
             case SPLIT_ARRAY_AT -> {
                 emitter.emitBoxed(in.receiver());
                 emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
@@ -71,14 +63,6 @@ final class JvmSliceEmitter {
                 emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
                 c.line(ln);
                 mv.invokevirtual(SLICE, "subRange", "(II)" + SLICE_DESC);
-                c.stackKind = PrimitiveKind.NONE;
-            }
-            case SUB_LEN -> {
-                emitSliceReceiver(emitter, in.receiver(), ln);
-                emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
-                emitter.emitAs(in.args().get(1), PrimitiveKind.INT);
-                c.line(ln);
-                mv.invokevirtual(SLICE, "subLen", "(II)" + SLICE_DESC);
                 c.stackKind = PrimitiveKind.NONE;
             }
             case SPLIT_SLICE_AT -> {

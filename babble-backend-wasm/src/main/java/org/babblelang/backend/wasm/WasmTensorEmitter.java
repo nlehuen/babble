@@ -118,13 +118,6 @@ final class WasmTensorEmitter {
                 }
                 c.call(core.fnRand);
             }
-            case FACTORY_FROM_ARRAY, FACTORY_FROM_UNIQUE -> {
-                c.i32Const(WasmTensorCoreGen.dtypeCode(plan.dtypeName()));
-                fn.emitBoxed(args.get(0));
-                emitIntArray(dims);
-                c.i32Const(plan.kind() == OpKind.FACTORY_FROM_UNIQUE ? 1 : 0);
-                c.call(core.fnFromArray);
-            }
             case FACTORY_FROM_MMAP -> emitFromMmap(dims, args, plan);
             case FACTORY_BUILDER -> {
                 c.i32Const(WasmTensorCoreGen.dtypeCode(plan.dtypeName()));

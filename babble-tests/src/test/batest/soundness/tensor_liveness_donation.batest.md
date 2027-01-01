@@ -154,10 +154,10 @@ assert(int(brUniq(move(u1), true)) == 20 and int(brUniq(move(u2), false)) == 16)
 ## Opaque non-zero-start dynamic slice preserves producer def across e-graph CSE
 
 ```babble
-def dynSliceCse = fn (endIdx: int): float -> (
+def dynSliceCse = fn (end: int): float -> (
     def q = (tensor of (float, 2, 2, 4)).full(0.5f)
     def kc = tensor.arange(48).reshape of (6, 2, 4) ().cast of float () * 0.1f
-    def kV = kc.slice(0, 2, endIdx).transpose(0, 1)
+    def kV = kc.slice(2..<end, _, _).transpose(0, 1)
     def s1 = q.matmul(kV.transpose(1, 2)) * 0.5f
     def s2 = q.matmul(kV.transpose(1, 2)) * 0.5f
     s1.get(1, 1, 2) - s2.get(1, 1, 2)
@@ -390,7 +390,7 @@ assert(int(runLiveAlias(2.0f)) == 15)
 
 ```babble
 def runWithDims = fn (n: int): float -> (
-    def dynT = (tensor of (float, dyn)).fromArray(array of float (n, init: 2.0f), n)
+    def dynT: tensor of (float, dyn) = array of float (n, init: 2.0f)
     def s = dynT.withDims(fn of (N: dim) (x: tensor of (float, N)): float -> (x.sum().item()))
     s + dynT.get(0)
 )
@@ -404,7 +404,7 @@ def viaSt = fn (v: float): shared T4 -> (
     try (discard(1 // int(v))) catch: exception (
         # keep frame
     )
-    St.mk(true, v).slice(0, 0, 4)
+    St.mk(true, v).sliceAxis(0, 0..<4)
 )
 def runSt = fn (v: float): float -> (
     def t = viaSt(v)

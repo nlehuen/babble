@@ -8,7 +8,7 @@ References: BIP078-D4, BIP078-D5, HirConstClonePass
 # babble large="callee must exceed InlinePass 35-node threshold to exercise HirConstClonePass"
 # skip interpreter-lean: unsupported: float literal
 def applyMode = fn (dst: mut array of float, n: int, interleaved: bool, scale: float) -> (
-    def s = dst.sliceLenMut(0, n)
+    def s = dst.sliceMut(0..<n)
     if interleaved then (
         var i = 0
         while i + 1 < n do (
@@ -65,8 +65,8 @@ fn runBoth (x:obj, y:obj) -> obj {unique}
 # babble large="multi-arm match callee exceeding InlinePass threshold for HirConstClonePass"
 # skip interpreter-lean: unsupported: float literal
 def combine = fn (a: mut array of float, b: array of float, n: int, mode: int): float -> (
-    def sa = a.sliceLenMut(0, n)
-    def sb = b.sliceLen(0, n)
+    def sa = a.sliceMut(0..<n)
+    def sb = b.slice(0..<n)
     match mode
     case 1 then (
         sa.scale(2.0f)

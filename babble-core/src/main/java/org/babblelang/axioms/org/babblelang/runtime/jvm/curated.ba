@@ -189,6 +189,10 @@ axiom org.babblelang.runtime.jvm.ParallelSupport: class notnull immutable static
     def forEachMutArray: fn of T threadsafe shallow calling f (xs: mut any!, f: java.util.function.Consumer! of T, threads: int, chunkSize: int): void
     def forEachMutList: fn of T threadsafe shallow calling f (xs: mut list! of T, f: java.util.function.Consumer! of T, threads: int, chunkSize: int): void
     def forEachRange: fn threadsafe calling f (start: int, end: int, f: java.util.function.IntConsumer!, threads: int, chunkSize: int): void
+    def forEachSliceMut: fn of S threadsafe shallow calling f (dst: mut any!, f: java.util.function.BiConsumer! of (java.lang.Integer!, S), threads: int): void
+    def forEachSliceMut2: fn of (A, B) threadsafe shallow calling f (first: mut any!, second: mut any!, f: org.babblelang.runtime.jvm.SliceConsumer2! of (A, B), threads: int): void
+    def forEachSliceMut3: fn of (A, B, C) threadsafe shallow calling f (first: mut any!, second: mut any!, third: mut any!, f: org.babblelang.runtime.jvm.SliceConsumer3! of (A, B, C), threads: int): void
+    def forEachTileMut: fn of S threadsafe shallow calling f (dst: mut any!, tileRows: int, tileCols: int, f: org.babblelang.runtime.jvm.TileConsumer! of S, threads: int): void
     def mapArray: fn of (T, U) threadsafe fresh calling f (arr: any!, f: java.util.function.Function! of (T, U), threads: int, chunkSize: int): list! of U
     def mapInPlaceArray: fn of T threadsafe calling f (xs: mut any!, f: java.util.function.Function! of (T, T), threads: int, chunkSize: int): void
     def mapInPlaceList: fn of T threadsafe calling f (xs: mut list! of T, f: java.util.function.Function! of (T, T), threads: int, chunkSize: int): void

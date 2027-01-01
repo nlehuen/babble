@@ -289,4 +289,22 @@ record HirRangeBounds(
         }
         return cur;
     }
+
+    /**
+     * The length {@code n} of a range written {@code 0..<n} or {@code start..<start + n}, or null.
+     *
+     * <p>The sum may wrap: {@code end - start} is still {@code n} in {@code int} arithmetic.
+     */
+    static HirExpr spanOf(HirExpr start, HirExpr end) {
+        if (unwrap(start) instanceof HirExpr.Const c && Integer.valueOf(0).equals(c.value())) {
+            return end;
+        }
+        return unwrap(end) instanceof HirExpr.Binary b
+                        && b.op() == HirExpr.BinaryOp.ADD
+                        && b.meta().kind() == PrimitiveKind.INT
+                        && b.meta().checkedType() == null
+                        && AeGraphControlFlow.samePureExpr(unwrap(start), unwrap(b.left()))
+                ? b.right()
+                : null;
+    }
 }

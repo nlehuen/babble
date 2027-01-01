@@ -8,7 +8,6 @@ def Pt = record (x: int, y: int)
 ```
 
 ```skip
-babblebabble: rejects a valid program; has no tensor runtime
 interpreter-lean: unsupported: 'array'; unsupported: function with array; unsupported: float literal
 ```
 
@@ -68,6 +67,7 @@ literally (assert(not (b is array of (float, 2, 2))))
 ## Record arrays match by shape and warn that the element test is partial
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def a: any = (array of (Pt, 1, 2)).of(Pt(1, 2), Pt(3, 4))
 literally (assert(a is array of (Pt, dyn, 2)))
 ```
@@ -83,6 +83,7 @@ warning[W0003]: Unchecked cast: array of (Pt, dyn, 2)
 ## Record arrays match no other shape
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def a: any = (array of (Pt, 1, 2)).of(Pt(1, 2), Pt(3, 4))
 literally (assert(not (a is array of (Pt, 2, 1))))
 ```
@@ -152,6 +153,7 @@ literally (assert(not (g is slice of bfloat16)))
 ## Tensors match by dtype, rank, and extents
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def n: any = 1
 def t: any = (tensor of (float, 2, 3)).ones()
 literally (assert(t is tensor of (float, 2, 3)))
@@ -185,6 +187,7 @@ literally (assert(not (none() is slice of (int, 2, 2))))
 ## A cast to another slice shape reports both types
 
 ```babble
+# skip babblebabble: behaves differently at run time
 def v: any = (array of (int, 2, 3))().asSlice()
 discard(v as slice of (int, 3, 2))
 ```
@@ -207,6 +210,7 @@ Type error: expected array of (bfloat16, 2, 2), got array of (float16, 2, 2)
 ## is compares an array with sizes named by a dim parameter
 
 ```babble
+# skip babblebabble: behaves differently at run time
 def f = fn of (n: dim) (like: array of (int, n), x: any): bool -> (x is array of (int, n, n))
 def v: array of (int, 2) = array.of(1, 2)
 assert(f(v, array of int (2, 2)) and not f(v, array of int (2, 3)) and not f(v, array of int (3, 2)))
@@ -215,6 +219,7 @@ assert(f(v, array of int (2, 2)) and not f(v, array of int (2, 3)) and not f(v, 
 ## is compares a tensor with sizes named by a dim parameter
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def f = fn of (n: dim) (like: array of (int, n), x: any): bool -> (x is tensor of (float, n, n))
 def v: array of (int, 2) = array.of(1, 2)
 assert(f(v, (tensor of (float, 2, 2)).ones()) and not f(v, (tensor of (float, 2, 3)).ones()))
@@ -223,6 +228,7 @@ assert(f(v, (tensor of (float, 2, 2)).ones()) and not f(v, (tensor of (float, 2,
 ## as rejects an array whose size differs from a dim parameter
 
 ```babble
+# skip babblebabble: behaves differently at run time
 def f = fn of (n: dim) (like: array of (int, n), x: any): int -> ((x as array of (int, n, dyn)).dim(1))
 def v: array of (int, 2) = array.of(1, 2)
 assert(f(v, array of int (2, 5)) == 5)
@@ -233,6 +239,7 @@ assert(bad == -1)
 ## A dim parameter is read from the tensor that is not null
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def f = fn of (n: dim) (a: (tensor of (float, n))?, b: tensor of (float, n)): int -> (n + (if a == null then (0) else (1)))
 def t = (tensor of (float, 3)).ones()
 assert(f(null, t) == 3 and f(t, t) == 4)
@@ -241,6 +248,7 @@ assert(f(null, t) == 3 and f(t, t) == 4)
 ## A dim parameter is read from the slice that is not null
 
 ```babble
+# skip babblebabble: behaves differently at run time
 def f = fn of (n: dim) (a: (array of (int, n))?, b: slice of (int, n)): int -> (n + (if a == null then (0) else (1)))
 def v: array of (int, 3) = array.of(1, 2, 3)
 assert(f(null, v.asSlice()) == 3 and f(v, v.asSlice()) == 4)

@@ -66,7 +66,6 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false));
                 yield Type.INT;
             }
@@ -83,7 +82,6 @@ final class TensorMethodTyping {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -110,7 +108,6 @@ final class TensorMethodTyping {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -148,7 +145,6 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false));
                 yield Type.NONNEG_INT;
             }
@@ -169,7 +165,6 @@ final class TensorMethodTyping {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false));
@@ -196,7 +191,6 @@ final class TensorMethodTyping {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false));
@@ -231,7 +225,6 @@ final class TensorMethodTyping {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false));
                 yield new Type.Tensor(t.element(), target);
             }
@@ -258,7 +251,6 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false));
                 yield new Type.Tensor(targetDType, t.shape());
             }
@@ -268,11 +260,10 @@ final class TensorMethodTyping {
             case "permute" -> callPermute(checker, t, args, ctx);
             case "unsqueeze" -> callUnsqueeze(checker, t, args, ctx);
             case "squeeze" -> callSqueeze(checker, t, args, ctx);
-            case "slice" -> callSlice(checker, t, args, ctx);
+            case "slice" -> ArraySliceViewAndBlasTyping.callTensorMultiSlice(checker, t, args, ctx);
             case "sliceAxis" ->
                     ArraySliceViewAndBlasTyping.callTensorSliceAxis(checker, t, args, ctx);
             case "select" -> ArraySliceViewAndBlasTyping.callTensorSelect(checker, t, args, ctx);
-            case "index" -> callIndex(checker, t, args, ctx);
             case "unfold" -> callUnfold(checker, t, args, ctx);
             // Element readout & updates
             case "at" -> ArraySliceViewAndBlasTyping.callTensorAt(checker, t, args, ctx);
@@ -415,7 +406,6 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false));
                 yield t;
             }
@@ -436,7 +426,6 @@ final class TensorMethodTyping {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -487,7 +476,6 @@ final class TensorMethodTyping {
                                 false,
                                 false,
                                 false,
-                                false,
                                 true,
                                 false));
                 yield new Type.Tensor(Type.BOOL, t.shape());
@@ -516,7 +504,6 @@ final class TensorMethodTyping {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -606,7 +593,6 @@ final class TensorMethodTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -662,7 +648,6 @@ final class TensorMethodTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -711,7 +696,6 @@ final class TensorMethodTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -745,7 +729,6 @@ final class TensorMethodTyping {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false));
@@ -787,119 +770,6 @@ final class TensorMethodTyping {
                         null,
                         false,
                         true,
-                        false,
-                        false,
-                        false,
-                        false));
-        return new Type.Tensor(t.element(), outShape);
-    }
-
-    private static Type callSlice(
-            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
-        if (ArraySliceViewAndBlasTyping.isMultiAxisTensorSlice(checker, args)) {
-            return ArraySliceViewAndBlasTyping.callTensorMultiSlice(checker, t, args, ctx);
-        }
-        if (!TensorCallTyping.requireArgCount(checker, "slice", args, 3, 4, ctx)) {
-            return Type.ERROR;
-        }
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
-        if (ax == null) {
-            return Type.ERROR;
-        }
-        for (int i = 1; i < args.size(); i++) {
-            Type it = checker.check(args.get(i).value(), Type.INT);
-            checker.subsumes(args.get(i).value(), it, Type.INT);
-        }
-        TensorShape outShape = t.shape();
-        if (t.shape().isFixedRank()) {
-            ShapeItem.Axis origAx = (ShapeItem.Axis) t.shape().items().get(ax);
-            DimExpr start = TensorCallTyping.extractDimExpr(checker, args.get(1).value());
-            DimExpr end = TensorCallTyping.extractDimExpr(checker, args.get(2).value());
-            DimExpr step =
-                    args.size() == 4
-                            ? TensorCallTyping.extractDimExpr(checker, args.get(3).value())
-                            : new DimExpr.Const(1);
-            DimExpr newDim = TensorShape.DYN_DIM;
-            if (start != null && end != null && step != null) {
-                OptionalLong stc = DimAlgebra.tryConstEval(step);
-                if (stc.isPresent() && stc.getAsLong() > 0) {
-                    long sVal = stc.getAsLong();
-                    OptionalLong sc = DimAlgebra.tryConstEval(start);
-                    OptionalLong ec = DimAlgebra.tryConstEval(end);
-                    if (sc.isPresent() && ec.isPresent()) {
-                        long diff = ec.getAsLong() - sc.getAsLong();
-                        newDim = new DimExpr.Const(diff <= 0 ? 0 : (diff + sVal - 1) / sVal);
-                    } else if (sVal == 1L) {
-                        newDim =
-                                (sc.isPresent() && sc.getAsLong() == 0L)
-                                        ? end
-                                        : DimAlgebra.simplify(new DimExpr.Sub(end, start));
-                    } else {
-                        newDim =
-                                DimAlgebra.simplify(
-                                        new DimExpr.Div(
-                                                new DimExpr.Add(
-                                                        new DimExpr.Sub(end, start),
-                                                        new DimExpr.Const(sVal - 1)),
-                                                new DimExpr.Const(sVal)));
-                    }
-                }
-            }
-            List<ShapeItem> items = new ArrayList<>(t.shape().items());
-            items.set(ax, new ShapeItem.Axis(origAx.label(), newDim));
-            outShape = new TensorShape(items);
-        }
-        checker.walk.tensorPlans.put(
-                ctx,
-                new TensorCallPlan(
-                        OpKind.VIEW_SLICE,
-                        null,
-                        TensorTypes.dtypeNameOf(t.element()),
-                        null,
-                        outShape,
-                        new int[] {ax},
-                        null,
-                        null,
-                        false,
-                        true,
-                        false,
-                        false,
-                        false,
-                        false));
-        return new Type.Tensor(t.element(), outShape);
-    }
-
-    private static Type callIndex(
-            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "index", args, 2, 2, ctx)) {
-            return Type.ERROR;
-        }
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
-        if (ax == null) {
-            return Type.ERROR;
-        }
-        Type it = checker.check(args.get(1).value(), Type.INT);
-        checker.subsumes(args.get(1).value(), it, Type.INT);
-        TensorShape outShape = TensorShape.DYN_RANK;
-        if (t.shape().isFixedRank()) {
-            List<ShapeItem> items = new ArrayList<>(t.shape().items());
-            items.remove((int) ax);
-            outShape = new TensorShape(items);
-        }
-        checker.walk.tensorPlans.put(
-                ctx,
-                new TensorCallPlan(
-                        OpKind.VIEW_INDEX,
-                        null,
-                        TensorTypes.dtypeNameOf(t.element()),
-                        null,
-                        outShape,
-                        new int[] {ax},
-                        null,
-                        null,
-                        false,
-                        true,
-                        false,
                         false,
                         false,
                         false));
@@ -953,7 +823,6 @@ final class TensorMethodTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -986,7 +855,6 @@ final class TensorMethodTyping {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1029,7 +897,6 @@ final class TensorMethodTyping {
                         new int[] {ax},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1093,7 +960,6 @@ final class TensorMethodTyping {
                         new int[] {ax},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1266,7 +1132,6 @@ final class TensorMethodTyping {
                             false,
                             false,
                             false,
-                            false,
                             false));
             return new Type.Tensor(resElem, outShape);
         }
@@ -1297,7 +1162,6 @@ final class TensorMethodTyping {
                         null,
                         null,
                         keepDims,
-                        false,
                         false,
                         false,
                         false,
@@ -1352,7 +1216,6 @@ final class TensorMethodTyping {
                         false,
                         false,
                         false,
-                        false,
                         false));
         return new TupleType(
                 List.of(
@@ -1398,7 +1261,6 @@ final class TensorMethodTyping {
                         new int[] {ax},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1486,7 +1348,6 @@ final class TensorMethodTyping {
                         false,
                         false,
                         false,
-                        false,
                         false));
         return t;
     }
@@ -1537,7 +1398,6 @@ final class TensorMethodTyping {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1604,7 +1464,6 @@ final class TensorMethodTyping {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

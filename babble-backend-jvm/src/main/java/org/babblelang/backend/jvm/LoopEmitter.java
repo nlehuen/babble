@@ -510,10 +510,12 @@ final class LoopEmitter {
         mv.iconst_0();
         mv.istore(countLocal);
 
-        boolean halfFloat =
-                comp == org.babblelang.runtime.jvm.Float16.class
+        // In a generic function the elements can be primitives, so the slice has to read them.
+        boolean readsObjects =
+                comp == Object.class
+                        || comp == org.babblelang.runtime.jvm.Float16.class
                         || comp == org.babblelang.runtime.jvm.BFloat16.class;
-        if (halfFloat) {
+        if (readsObjects) {
             mv.labelBinding(head);
             c.line(f.meta().line());
             mv.iload(countLocal);

@@ -8,7 +8,6 @@ def fails = fn volatile (f: fn volatile (): any?): bool -> (try (discard(f()); f
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: 'def' destructuring; unsupported: type tensor; unsupported: assignment to this target
 ```
 
@@ -87,6 +86,7 @@ assert(f(a, 0) == 2 and f(a, 2) == 4 and g(a, 1) == 16)
 ## Tensor select and sliceAxis accept a run-time axis
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def f = fn (t: tensor of (float, dyn...), k: int): long -> (t.select(k, 0).size())
 def g = fn (t: tensor of (float, dyn...), k: int): long -> (t.sliceAxis(k, 0..<1).size())
 def h = fn (t: tensor of (float, dyn...)): long -> (t.select(-1, 0).size())

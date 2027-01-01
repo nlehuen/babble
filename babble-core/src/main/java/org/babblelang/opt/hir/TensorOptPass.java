@@ -383,7 +383,6 @@ public final class TensorOptPass implements HirPass {
                                         true,
                                         false,
                                         false,
-                                        false,
                                         false);
                         return HirExpr.Intrinsic.tensorOp(
                                 merged,
@@ -963,8 +962,6 @@ public final class TensorOptPass implements HirPass {
                     FACTORY_OF,
                     FACTORY_ARANGE,
                     FACTORY_RAND,
-                    FACTORY_FROM_ARRAY,
-                    FACTORY_FROM_UNIQUE,
                     FACTORY_CONCAT,
                     FACTORY_STACK,
                     FACTORY_WHERE,

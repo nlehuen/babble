@@ -14,7 +14,6 @@ def view = fn (present: bool): (slice of (int, dyn, dyn))? -> (grid(present)?.as
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: function with array; expects a compile-time diagnostic
 ```
 
@@ -92,6 +91,6 @@ assert(next()?.dim(0) == 2 and calls == 1)
 ## Legacy rank-1 slice members through a nullable array
 
 ```babble
-assert(row(true)?.slice(0, 2)?.size() == 2 and row(true)?.sliceLen(1, 2)?.size() == 2)
-assert(row(false)?.slice(0, 2) == null and row(false)?.sliceLen(1, 2) == null)
+assert(row(true)?.slice(0..<2)?.size() == 2 and row(true)?.slice(1..<3)?.size() == 2)
+assert(row(false)?.slice(0..<2) == null and row(false)?.slice(1..<3) == null)
 ```

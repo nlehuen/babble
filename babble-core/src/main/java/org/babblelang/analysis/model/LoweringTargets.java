@@ -1384,9 +1384,7 @@ public final class LoweringTargets {
     public enum SliceOpKind {
         OF_ARRAY,
         OF_RANGE,
-        OF_LEN,
         SUB_RANGE,
-        SUB_LEN,
         SPLIT_ARRAY_AT,
         SPLIT_SLICE_AT,
         CHUNKS_ARRAY,
@@ -1463,7 +1461,6 @@ public final class LoweringTargets {
             return switch (this) {
                 case OF_ARRAY,
                         OF_RANGE,
-                        OF_LEN,
                         SPLIT_ARRAY_AT,
                         CHUNKS_ARRAY,
                         COPY_FROM_ARRAY,

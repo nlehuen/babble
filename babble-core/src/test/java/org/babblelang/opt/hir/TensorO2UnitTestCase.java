@@ -285,7 +285,6 @@ class TensorO2UnitTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
 
         HirExpr xRead = new HirExpr.VarRead(xVar, OBJ_META);
@@ -447,7 +446,6 @@ class TensorO2UnitTestCase {
                             false,
                             false,
                             false,
-                            false,
                             false);
             HirExpr op =
                     HirExpr.Intrinsic.tensorOp(p, xRead, List.of(), List.of(), false, OBJ_META);
@@ -467,7 +465,6 @@ class TensorO2UnitTestCase {
                             null,
                             new int[] {0, 1},
                             null,
-                            false,
                             false,
                             false,
                             false,
@@ -493,7 +490,6 @@ class TensorO2UnitTestCase {
                             null,
                             null,
                             true,
-                            false,
                             false,
                             false,
                             false,
@@ -530,7 +526,6 @@ class TensorO2UnitTestCase {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false),
                         new TensorCallPlan(
                                 OpKind.VIEW_PERMUTE,
@@ -543,7 +538,6 @@ class TensorO2UnitTestCase {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false),
@@ -560,7 +554,6 @@ class TensorO2UnitTestCase {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false),
                         new TensorCallPlan(
                                 OpKind.VIEW_SQUEEZE,
@@ -575,7 +568,6 @@ class TensorO2UnitTestCase {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false),
                         new TensorCallPlan(
                                 OpKind.VIEW_UNSQUEEZE,
@@ -588,7 +580,6 @@ class TensorO2UnitTestCase {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false))) {
@@ -612,7 +603,6 @@ class TensorO2UnitTestCase {
                                         null,
                                         false,
                                         true,
-                                        false,
                                         false,
                                         false,
                                         false),
@@ -780,7 +770,6 @@ class TensorO2UnitTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan addScalarPlan =
                 new TensorCallPlan(
@@ -792,7 +781,6 @@ class TensorO2UnitTestCase {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -808,7 +796,6 @@ class TensorO2UnitTestCase {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         true,
@@ -1134,7 +1121,6 @@ class TensorO2UnitTestCase {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false),
                         p5Read,
                         List.of(),
@@ -1152,7 +1138,6 @@ class TensorO2UnitTestCase {
                                 null,
                                 null,
                                 new int[] {0, 1},
-                                false,
                                 false,
                                 false,
                                 false,

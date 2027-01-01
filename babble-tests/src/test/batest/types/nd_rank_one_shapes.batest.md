@@ -8,7 +8,6 @@ def Pt = record (x: int, y: int)
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 

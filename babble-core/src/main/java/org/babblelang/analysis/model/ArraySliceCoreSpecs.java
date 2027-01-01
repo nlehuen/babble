@@ -65,14 +65,10 @@ final class ArraySliceCoreSpecs {
             new CallableParam("index", Type.INT, false, false, true, false);
     static final CallableParam START_PARAM =
             new CallableParam("start", Type.INT, false, false, true, false);
-    private static final CallableParam END_PARAM =
-            new CallableParam("end", Type.INT, false, false, true, false);
     static final CallableParam OPT_START_PARAM =
             new CallableParam("start", Type.INT, true, false, true, false);
     static final CallableParam OPT_END_PARAM =
             new CallableParam("end", Type.INT, true, false, true, false);
-    private static final CallableParam LEN_PARAM =
-            new CallableParam("len", Type.INT, false, false, true, false);
     private static final CallableParam MID_PARAM =
             new CallableParam("mid", Type.INT, false, false, true, false);
     private static final CallableParam CHUNK_SIZE_PARAM =
@@ -203,42 +199,6 @@ final class ArraySliceCoreSpecs {
                             SliceOpKind.OF_ARRAY,
                             CoreOpId.SLICE_AS_SLICE,
                             null),
-                    new SliceViewRow(
-                            "slice",
-                            false,
-                            false,
-                            ArityRule.EXACT_POSITIONAL_2,
-                            CoreOpId.ARRAY_SLICE,
-                            SliceOpKind.OF_RANGE,
-                            CoreOpId.SLICE_SUB_SLICE,
-                            SliceOpKind.SUB_RANGE),
-                    new SliceViewRow(
-                            "sliceLen",
-                            false,
-                            false,
-                            ArityRule.EXACT_POSITIONAL_2,
-                            CoreOpId.ARRAY_SLICE_LEN,
-                            SliceOpKind.OF_LEN,
-                            CoreOpId.SLICE_SUB_SLICE_LEN,
-                            SliceOpKind.SUB_LEN),
-                    new SliceViewRow(
-                            "sliceMut",
-                            false,
-                            true,
-                            ArityRule.EXACT_POSITIONAL_2,
-                            CoreOpId.ARRAY_SLICE_MUT,
-                            SliceOpKind.OF_RANGE,
-                            CoreOpId.SLICE_SUB_SLICE_MUT,
-                            SliceOpKind.SUB_RANGE),
-                    new SliceViewRow(
-                            "sliceLenMut",
-                            false,
-                            true,
-                            ArityRule.EXACT_POSITIONAL_2,
-                            CoreOpId.ARRAY_SLICE_LEN_MUT,
-                            SliceOpKind.OF_LEN,
-                            CoreOpId.SLICE_SUB_SLICE_LEN_MUT,
-                            SliceOpKind.SUB_LEN),
                     new SliceViewRow(
                             "splitAt",
                             false,
@@ -512,42 +472,6 @@ final class ArraySliceCoreSpecs {
                             new Type.Slice(elem, shapeOf(r), elemCap),
                             Capability.CONST_BORROWED,
                             BORROW_PURE_NOTHROW,
-                            Set.of(),
-                            Set.of());
-            case "slice" ->
-                    new FunctionType(
-                            List.of(),
-                            List.of(START_PARAM, END_PARAM),
-                            sliceType,
-                            Capability.CONST_BORROWED,
-                            BORROW_PURE_READ,
-                            Set.of(),
-                            Set.of());
-            case "sliceLen" ->
-                    new FunctionType(
-                            List.of(),
-                            List.of(START_PARAM, LEN_PARAM),
-                            sliceType,
-                            Capability.CONST_BORROWED,
-                            BORROW_PURE_READ,
-                            Set.of(),
-                            Set.of());
-            case "sliceMut" ->
-                    new FunctionType(
-                            List.of(),
-                            List.of(START_PARAM, END_PARAM),
-                            sliceType,
-                            Capability.MUT_BORROWED,
-                            BORROW_MUT_EFFECTS,
-                            Set.of(),
-                            Set.of());
-            case "sliceLenMut" ->
-                    new FunctionType(
-                            List.of(),
-                            List.of(START_PARAM, LEN_PARAM),
-                            sliceType,
-                            Capability.MUT_BORROWED,
-                            BORROW_MUT_EFFECTS,
                             Set.of(),
                             Set.of());
             case "splitAt" ->

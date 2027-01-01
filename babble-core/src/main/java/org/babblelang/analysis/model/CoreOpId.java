@@ -20,10 +20,6 @@ public enum CoreOpId {
 
     // array of T -> slice of T creation operations
     ARRAY_AS_SLICE,
-    ARRAY_SLICE,
-    ARRAY_SLICE_LEN,
-    ARRAY_SLICE_MUT,
-    ARRAY_SLICE_LEN_MUT,
     ARRAY_SPLIT_AT,
     ARRAY_SPLIT_AT_MUT,
     ARRAY_CHUNKS_MUT,
@@ -68,10 +64,6 @@ public enum CoreOpId {
 
     // slice of T sub-slicing operations
     SLICE_AS_SLICE,
-    SLICE_SUB_SLICE,
-    SLICE_SUB_SLICE_LEN,
-    SLICE_SUB_SLICE_MUT,
-    SLICE_SUB_SLICE_LEN_MUT,
     SLICE_SPLIT_AT,
     SLICE_SPLIT_AT_MUT,
     SLICE_CHUNKS_MUT,

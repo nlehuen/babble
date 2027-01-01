@@ -45,11 +45,11 @@ assert(
 ```babble
 def x = (tensor of (float, 6)).of(0.5f, -1.2f, 0.8f, 1.4f, -0.6f, 2.0f)
 def loss = fn (t: tensor of (float, 6)): float -> (
-    def s1 = t.slice(0, 0, 6, 2)
-    def s2 = t.slice(0, 1, 6, 2)
+    def s1 = t.sliceAxis(0, (0..<6).step(2))
+    def s2 = t.sliceAxis(0, (1..<6).step(2))
     def cat = tensor.concat(0, s1, s2).repeatInterleave(0, 2)
     def upd = t.sliceUpdate(0, 1, s1)
-    (cat.slice(0, 0, 6, 1) * upd).mean().item()
+    (cat.sliceAxis(0, 0..<6) * upd).mean().item()
 )
 assert(ag.checkGrad(loss, x))
 ```

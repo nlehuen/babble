@@ -258,7 +258,7 @@ final class AeGraphControlFlow {
         return found[0];
     }
 
-    private static boolean samePureExpr(HirExpr a, HirExpr b) {
+    static boolean samePureExpr(HirExpr a, HirExpr b) {
         HirExpr ua = HirRewriter.unwrapTransparent(a);
         HirExpr ub = HirRewriter.unwrapTransparent(b);
         if (ua == ub) {

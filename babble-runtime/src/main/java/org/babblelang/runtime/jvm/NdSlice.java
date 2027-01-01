@@ -19,7 +19,7 @@ public final class NdSlice implements Iterable<Object> {
     public final Object backing;
     public final int offset;
     private final int[] shape;
-    private final int[] strides;
+    final int[] strides;
     private final int totalSize;
     private final boolean contiguous;
     public final byte halfKind;

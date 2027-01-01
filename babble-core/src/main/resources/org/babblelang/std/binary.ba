@@ -94,7 +94,7 @@ export def ByteBuf = class (
         if off < 0 or n < 0 or off + n > this.len then (
             throw exception("ByteBuf sliceView out of bounds: off=" + off + ", len=" + n)
         )
-        this.buf.sliceLen(off, n)
+        this.buf.slice(off..<off + n)
     )
 
     # Appends the low 8 bits of `v` (`v & 0xFF`) as a single byte.
@@ -465,7 +465,7 @@ export def BinaryReader = class (
         n: int,                       # Number of bytes to read (`>= 0`).
     ): mut unique array of byte -> (  # Fresh `n`-byte copy, or a 0-length buffer when `failed()` is set.
         def p = this.take(n)
-        if p < 0 then (array of byte (0)) else (this.data.sliceLen(p, n).toArray())
+        if p < 0 then (array of byte (0)) else (this.data.slice(p..<p + n).toArray())
     )
 
     # Consumes a fixed `width`-byte field and decodes bytes up to the first `0x00` NUL byte, or sets `failed()` and returns `""`.

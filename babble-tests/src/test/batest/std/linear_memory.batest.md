@@ -150,7 +150,7 @@ for i in 0..<n do (
 )
 af.at(0) = 1.0e20f; bf.at(0) = 1.0f; af.at(4) = -1.0e20f; bf.at(4) = 1.0f
 af.at(1) = 1.0f; bf.at(1) = 1.0f
-println(java.lang.Float.floatToRawIntBits(af.slice(0, n).dot(bf.slice(0, n))))
+println(java.lang.Float.floatToRawIntBits(af.slice(0..<n).dot(bf.slice(0..<n))))
 ```
 
 ```stdout
@@ -164,9 +164,9 @@ println(java.lang.Float.floatToRawIntBits(af.slice(0, n).dot(bf.slice(0, n))))
 def spA = array of float (128)
 def spB = array of float (128)
 for i in 0..<128 do (spA.at(i) = -0.0f; spB.at(i) = 0.0f)
-assert(java.lang.Float.floatToRawIntBits(spA.slice(0, 128).dot(spB.slice(0, 128))) == 0)
+assert(java.lang.Float.floatToRawIntBits(spA.slice(0..<128).dot(spB.slice(0..<128))) == 0)
 spA.at(127) = 0.0f / 0.0f
-def nanVal = spA.slice(0, 128).dot(spB.slice(0, 128))
+def nanVal = spA.slice(0..<128).dot(spB.slice(0..<128))
 assert(java.lang.Float.isNaN(nanVal))
 ```
 
@@ -174,10 +174,9 @@ assert(java.lang.Float.isNaN(nanVal))
 
 ```babble
 # skip babblebabble: uses Java classes
-def a = array of float (72); def b = array of float (99)
-for i in 0..<72 do (a.at(i) = float(i))
-for i in 0..<99 do (b.at(i) = float(i))
-def c = (tensor of (float, 8, 9)).fromArray(a).matmul((tensor of (float, 9, 11)).fromArray(b))
+def a: tensor of (float, 8, 9) = array of float (8, 9, fn (i, j) -> (float(i * 9 + j)))
+def b: tensor of (float, 9, 11) = array of float (9, 11, fn (i, j) -> (float(i * 11 + j)))
+def c = a.matmul(b)
 println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 ```
 
@@ -189,10 +188,9 @@ println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 
 ```babble
 # skip babblebabble: uses Java classes
-def a = array of float (72); def b = array of float (99)
-for i in 0..<72 do (a.at(i) = float(i))
-for i in 0..<99 do (b.at(i) = float(i))
-def c = (tensor of (float, 8, 9)).fromArray(a).matmul((tensor of (float, 11, 9)).fromArray(b).transpose(0, 1))
+def a: tensor of (float, 8, 9) = array of float (8, 9, fn (i, j) -> (float(i * 9 + j)))
+def b: tensor of (float, 11, 9) = array of float (11, 9, fn (i, j) -> (float(i * 9 + j)))
+def c = a.matmul(b.transpose(0, 1))
 println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 ```
 
@@ -204,10 +202,9 @@ println(java.lang.Float.floatToRawIntBits(c.get(7, 10)))
 
 ```babble
 # skip babblebabble: uses Java classes
-def fa = array of double (20); def fb = array of double (35)
-for i in 0..<20 do (fa.at(i) = double(i))
-for i in 0..<35 do (fb.at(i) = double(i))
-def dc = (tensor of (double, 4, 5)).fromArray(fa).matmul((tensor of (double, 5, 7)).fromArray(fb))
+def a: tensor of (double, 4, 5) = array of double (4, 5, fn (i, j) -> (double(i * 5 + j)))
+def b: tensor of (double, 5, 7) = array of double (5, 7, fn (i, j) -> (double(i * 7 + j)))
+def dc = a.matmul(b)
 println(java.lang.Double.doubleToRawLongBits(dc.get(3, 6)))
 ```
 

@@ -8,7 +8,6 @@ def grid = fn (): mut unique array of (int, 2, 3) -> (array of int (2, 3))
 ```
 
 ```skip
-babblebabble: reports a different diagnostic
 interpreter-lean: unsupported: 'array'; expects a compile-time diagnostic
 ```
 
@@ -215,6 +214,7 @@ error[E0240]: Slice rank mismatch: transpose() requires rank >= 2, got (3)
 ## transpose and permute need every axis exactly once
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def g = grid()
 discard(g.transpose(0))
 discard(g.transpose(0, 2))
@@ -301,6 +301,7 @@ error[E0220]: Wrong number of arguments for flattenView: expected 0..2, got 3
 ## reshapeView needs a positive-rank shape and no arguments
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def g = grid()
 discard(g.reshapeView of (3, 2) (1))
 discard(g.reshapeViewMut())
@@ -416,6 +417,7 @@ error[E0220]: Wrong number of arguments for copyTo: expected 1..4, got 0
 ## withDims needs a callback whose parameter fits the receiver
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def v: slice of (int, dyn, dyn) = grid().asSlice()
 discard(v.withDims(5))
 discard(v.withDims(fn (a: slice of (int, dyn, dyn), b: int): int -> (b)))

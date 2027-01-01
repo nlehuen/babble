@@ -128,6 +128,73 @@ public final class NdSeqRuntime {
         return Array.getLength(raw);
     }
 
+    /** The array that holds the elements of {@code seq}. */
+    public static Object rawData(Object seq) {
+        Object raw = Values.unwrap(seq);
+        if (raw instanceof NdArray nd) return nd.backing;
+        if (raw instanceof NdSlice ns) return ns.backing;
+        if (raw instanceof Slice sl) return sl.backing;
+        return raw;
+    }
+
+    /** The array that holds just the elements of {@code seq} if its shape is {@code shape}. */
+    public static Object wholeData(Object seq, int[] shape) {
+        Object raw = Values.unwrap(seq);
+        if (!isContiguous(raw) || rawOffset(raw) != 0 || rank(raw) != shape.length) {
+            return null;
+        }
+        for (int k = 0; k < shape.length; k++) {
+            if (dim(raw, k) != shape[k]) {
+                return null;
+            }
+        }
+        Object data = rawData(raw);
+        return Array.getLength(data) == size(raw) ? data : null;
+    }
+
+    /** The place of the first element of {@code seq} in {@link #rawData}. */
+    public static int rawOffset(Object seq) {
+        Object raw = Values.unwrap(seq);
+        if (raw instanceof NdSlice ns) return ns.offset;
+        return raw instanceof Slice sl ? sl.offset : 0;
+    }
+
+    /** The distance in {@link #rawData} between neighbours on {@code axis}. */
+    public static int rawStride(Object seq, int axis) {
+        Object raw = Values.unwrap(seq);
+        if (raw instanceof NdArray nd) return nd.strides[axis];
+        if (raw instanceof NdSlice ns) return ns.strides[axis];
+        return raw instanceof Slice sl ? sl.stride : 1;
+    }
+
+    /**
+     * Throws what a failed bounds check of an array or slice throws.
+     *
+     * @param what 0 for an element, 1 for an index on an axis, 2 for a range, 3 for a range that
+     *     contains its end
+     * @param more the axis, or the end of the range
+     */
+    public static void raiseBounds(int what, int from, int bound, int more) {
+        throw new ArrayIndexOutOfBoundsException(
+                switch (what) {
+                    case 0 -> "Index " + from + " out of bounds for length " + bound;
+                    case 1 ->
+                            "Index "
+                                    + from
+                                    + " out of bounds for axis "
+                                    + more
+                                    + " of size "
+                                    + bound;
+                    default ->
+                            "Slice range ["
+                                    + from
+                                    + ", "
+                                    + (what == 3 ? more + 1L : more)
+                                    + ") out of bounds for length "
+                                    + bound;
+                });
+    }
+
     public static int[] shape(Object seq) {
         Object raw = Values.unwrap(seq);
         if (raw instanceof NdArray nd) return nd.shape();

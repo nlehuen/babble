@@ -267,7 +267,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(plan, x, List.of(), List.of(w, eps), false, meta);
             }
@@ -291,7 +290,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(
                         plan, x, List.of(), List.of(w, b, eps), false, meta);
@@ -310,7 +308,6 @@ final class HirTensorLowerer {
                                 null,
                                 null,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -341,7 +338,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(
                         plan, x, List.of(), List.of(r, w, eps), false, meta);
@@ -364,7 +360,6 @@ final class HirTensorLowerer {
                                 null,
                                 null,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -394,7 +389,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(plan, lhs, List.of(), List.of(rhs), false, meta);
             }
@@ -413,7 +407,6 @@ final class HirTensorLowerer {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -441,7 +434,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(
                         plan, lhs, List.of(), List.of(rhs, sc), false, meta);
@@ -464,7 +456,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(plan, x, List.of(), List.of(), false, meta);
             }
@@ -483,7 +474,6 @@ final class HirTensorLowerer {
                                 null,
                                 null,
                                 null,
-                                false,
                                 false,
                                 false,
                                 false,
@@ -518,7 +508,6 @@ final class HirTensorLowerer {
                                         null,
                                         null,
                                         null,
-                                        false,
                                         false,
                                         false,
                                         false,
@@ -558,7 +547,6 @@ final class HirTensorLowerer {
                                     null,
                                     false,
                                     false,
-                                    false,
                                     lScalar,
                                     rScalar,
                                     false);
@@ -581,7 +569,6 @@ final class HirTensorLowerer {
                                         null,
                                         null,
                                         info.keepDims(),
-                                        false,
                                         false,
                                         false,
                                         false,
@@ -608,7 +595,6 @@ final class HirTensorLowerer {
                                         true,
                                         false,
                                         false,
-                                        false,
                                         false);
                 List<HirExpr> args =
                         List.of(intConst(axes[0], effLine), intConst(axes[1], effLine));
@@ -630,7 +616,6 @@ final class HirTensorLowerer {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false);
@@ -658,7 +643,6 @@ final class HirTensorLowerer {
                                 null,
                                 false,
                                 true,
-                                false,
                                 false,
                                 false,
                                 false);
@@ -690,7 +674,6 @@ final class HirTensorLowerer {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(plan, x, dims, List.of(), false, meta);
             }
@@ -712,7 +695,6 @@ final class HirTensorLowerer {
                                         null,
                                         false,
                                         true,
-                                        false,
                                         false,
                                         false,
                                         false);
@@ -762,7 +744,6 @@ final class HirTensorLowerer {
                                 true,
                                 false,
                                 false,
-                                false,
                                 false);
                 List<HirExpr> args =
                         List.of(
@@ -790,7 +771,6 @@ final class HirTensorLowerer {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 yield HirExpr.Intrinsic.tensorOp(plan, x, List.of(), List.of(), false, meta);
             }
@@ -813,7 +793,6 @@ final class HirTensorLowerer {
                                         null,
                                         null,
                                         null,
-                                        false,
                                         false,
                                         false,
                                         false,
@@ -845,7 +824,6 @@ final class HirTensorLowerer {
                                         false,
                                         false,
                                         false,
-                                        false,
                                         false);
                 yield HirExpr.Intrinsic.tensorOp(plan, l, List.of(), List.of(r), false, meta);
             }
@@ -873,7 +851,6 @@ final class HirTensorLowerer {
                                         false,
                                         false,
                                         false,
-                                        false,
                                         false);
                 yield HirExpr.Intrinsic.tensorOp(plan, null, List.of(), args, false, meta);
             }
@@ -894,7 +871,6 @@ final class HirTensorLowerer {
                                         null,
                                         null,
                                         null,
-                                        false,
                                         false,
                                         false,
                                         false,
@@ -925,7 +901,6 @@ final class HirTensorLowerer {
                                         axes,
                                         null,
                                         null,
-                                        false,
                                         false,
                                         false,
                                         false,
@@ -983,7 +958,6 @@ final class HirTensorLowerer {
                                         null,
                                         false,
                                         true,
-                                        false,
                                         false,
                                         false,
                                         false);

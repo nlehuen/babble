@@ -47,10 +47,10 @@ assert(f3((tensor of (float, 2, 1, 3)).full(4.0f)).get(1, 2) == 4.0f)
 
 ```babble
 def f1 = fn (x: tensor of (float, 2, 4, 3)): tensor of (float, 2, 2, 3) -> (
-    x.transpose(0, 1).slice(0, 1, 3, 1).transpose(0, 1)
+    x.transpose(0, 1).sliceAxis(0, 1..<3).transpose(0, 1)
 )
 def f2 = fn (x: tensor of (float, 2, 4, 3)): tensor of (float, 2, 2, 4) -> (
-    x.permute(2, 0, 1).slice(0, 0, 2, 1)
+    x.permute(2, 0, 1).sliceAxis(0, 0..<2)
 )
 def t = (tensor of (float, 2, 4, 3)).full(5.0f)
 assert(f1(t).get(1, 1, 2) == 5.0f and f2(t).get(1, 1, 3) == 5.0f)
@@ -102,7 +102,7 @@ def f1 = fn (a: tensor of (float, 2, 1, 3), b: tensor of (float, 2, 1, 3)): tens
     a.squeeze(1) + b.squeeze(1)
 )
 def f3 = fn (a: tensor of (float, 6)): tensor of (float, 3) -> (
-    a.slice(0, 0, 6, 2) * 2.0f
+    a.sliceAxis(0, (0..<6).step(2)) * 2.0f
 )
 def t = (tensor of (float, 2, 1, 3)).full(2.0f)
 assert(f1(t, t).get(1, 2) == 4.0f and f3((tensor of (float, 6)).full(4.0f)).get(2) == 8.0f)
@@ -645,7 +645,7 @@ assert(float(bf16((tensor of (bfloat16, 2)).full(bfloat16(2.0f))).get(1)) == 6.0
 
 ```babble
 def fCat1 = fn (a: tensor of (int, 2, 2), b: tensor of (int, 2, 3)): tensor of (int, 2, 2) -> (
-    tensor.concat(1, a, b).slice(1, 2, 4, 1)
+    tensor.concat(1, a, b).sliceAxis(1, 2..<4)
 )
 assert(fCat1((tensor of (int, 2, 2)).full(1), (tensor of (int, 2, 3)).full(9)).get(1, 1) == 9)
 ```
@@ -676,7 +676,7 @@ assert(fRes((tensor of (float, 2, 3)).full(2.5f)).get(1, 2) == 2.5f)
 
 ```babble
 def fDiff = fn (a: tensor of (int, 2, 3), b: tensor of (int, 2, 3)): tensor of (int, 4, 2) -> (
-    tensor.concat(0, a, b).slice(1, 0, 2, 1)
+    tensor.concat(0, a, b).sliceAxis(1, 0..<2)
 )
 assert(fDiff((tensor of (int, 2, 3)).full(1), (tensor of (int, 2, 3)).full(2)).get(3, 1) == 2)
 ```
@@ -685,10 +685,10 @@ assert(fDiff((tensor of (int, 2, 3)).full(1), (tensor of (int, 2, 3)).full(2)).g
 
 ```babble
 def fSpan = fn (a: tensor of (int, 2), b: tensor of (int, 2)): tensor of (int, 2) -> (
-    tensor.concat(0, a, b).slice(0, 1, 3, 1)
+    tensor.concat(0, a, b).sliceAxis(0, 1..<3)
 )
 def fStep = fn (a: tensor of (int, 2), b: tensor of (int, 2)): tensor of (int, 2) -> (
-    tensor.concat(0, a, b).slice(0, 0, 4, 2)
+    tensor.concat(0, a, b).sliceAxis(0, (0..<4).step(2))
 )
 def a = tensor.of(1, 2)
 def b = tensor.of(3, 4)

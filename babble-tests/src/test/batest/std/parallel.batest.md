@@ -781,3 +781,109 @@ def ca = array of char (1); par.fill(ca, fn (_i: int): char -> ('k'))
 def za = array of bool (1); par.fill(za, fn (_i: int): bool -> (true))
 assert(ca.at(0) == 'k' and za.at(0))
 ```
+
+## forEachSliceMut gives each row of an array or a slice
+
+```babble
+def m = array of int (3, 4)
+par.forEachSliceMut(m, fn (i, row) -> (row.at(1) = i * 10))
+par.forEachSliceMut(m.sliceMut(1..<3, _), fn (i, row) -> (row.at(2) = i + 5))
+assert(string(m) == "[[0, 0, 0, 0], [0, 10, 5, 0], [0, 20, 6, 0]]")
+```
+
+## forEachSliceMut keeps the axes after the first
+
+```babble
+def c = array of double (2, 2, 2)
+par.forEachSliceMut(c, fn (i, plane) -> (plane.at(1, 0) = i + 0.5))
+assert(string(c) == "[[[0.0, 0.0], [0.5, 0.0]], [[0.0, 0.0], [1.5, 0.0]]]")
+```
+
+## forEachSliceMut over strings
+
+```babble
+def s = array of string (2, 2, init: "")
+par.forEachSliceMut(s, fn (i, row: mut slice of string) -> (row.fill("r" + i)))
+assert(string(s) == "[[r0, r0], [r1, r1]]")
+```
+
+## forEachSliceMut over columns of a transposed view
+
+```babble
+def m = array of int (2, 3)
+par.forEachSliceMut(m.transposeMut(), fn (c, col: mut slice of int) -> (col.fill(c)), threads: 2)
+assert(string(m) == "[[0, 1, 2], [0, 1, 2]]")
+```
+
+## forEachSliceMut with two destinations
+
+```babble
+def a = array of float (3, 2)
+def b = array of int (3, 2, 2)
+par.forEachSliceMut(a, b, fn (i, x, y) -> (x.at(0) = float(i); y.at(1, 1) = i))
+par.forEachSliceMut(a.sliceMut(1..<3, _), b.sliceMut(0..<2, _, _), fn (i, x, y) -> (x.at(1) = 9.0f; y.at(0, 0) = 7))
+assert(string(a) == "[[0.0, 0.0], [1.0, 9.0], [2.0, 9.0]]")
+assert(string(b) == "[[[7, 0], [0, 0]], [[7, 0], [0, 1]], [[0, 0], [0, 2]]]")
+```
+
+## forEachSliceMut with three destinations
+
+```babble
+def a = array of float (2, 1)
+def b = array of int (2, 2)
+def c = array of byte (2, 1)
+par.forEachSliceMut(a, b, c, fn (i, x, y, z) -> (x.at(0) += 1.5f; y.at(1) = i; z.at(0) = byte(i)), threads: 1)
+par.forEachSliceMut(a.asSliceMut(), b.asSliceMut(), c.asSliceMut(), fn (_i, x, _y, _z) -> (x.at(0) += 1.0f))
+assert(string(a) == "[[2.5], [2.5]]")
+assert(b.at(1, 1) == 1 and c.at(1, 0) == byte(1))
+```
+
+## forEachSliceMut rejects destinations with different numbers of rows
+
+```babble
+def rows = fn (n: int) -> (n)
+def a = array of int (rows(3), 2)
+def b = array of int (rows(2), 2)
+par.forEachSliceMut(a, b, fn (i, x, y) -> (x.at(0) = i; y.at(0) = i))
+```
+
+```error
+axis 0 must have the same size in each destination, got 3 and 2
+```
+
+## forEachTileMut covers the edges with smaller tiles
+
+```babble
+def t = array of int (3, 5)
+par.forEachTileMut(t, 2, 3, fn (r0, c0, tile: mut slice of (int, dyn, dyn)) -> (tile.fill(r0 * 10 + c0)))
+assert(string(t) == "[[0, 0, 0, 3, 3], [0, 0, 0, 3, 3], [20, 20, 20, 23, 23]]")
+```
+
+## forEachTileMut takes a slice, and tiles larger than it
+
+```babble
+def t = array of int (2, 2)
+par.forEachTileMut(t.sliceMut(1..<2, _), 9, 9, fn (_r0, _c0, tile: mut slice of (int, dyn, dyn)) -> (tile.fill(tile.dim(1))))
+assert(string(t) == "[[0, 0], [2, 2]]")
+```
+
+## forEachTileMut rejects an empty tile
+
+```babble
+par.forEachTileMut(array of int (2, 2), 0, 3, fn (r0, c0, tile: mut slice of (int, dyn, dyn)) -> (tile.fill(1)))
+```
+
+```error
+tile size must be positive: 0 x 3
+```
+
+## forEachSliceMut stops when a row throws
+
+```babble
+def m = array of int (4, 2)
+par.forEachSliceMut(m, fn (i, row) -> (if i == 2 then (throw exception("row 2")); row.at(0) = i))
+```
+
+```error
+row 2
+```

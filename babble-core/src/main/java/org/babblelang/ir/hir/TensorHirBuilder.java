@@ -31,17 +31,14 @@ final class TensorHirBuilder {
         for (TypedExpr.CallArg arg : op.args()) {
             args.add(b.lowerExpr(arg.expr()));
         }
-        boolean explicitFromArrayDims =
-                (plan.kind() == OpKind.FACTORY_FROM_ARRAY
-                                || plan.kind() == OpKind.FACTORY_FROM_UNIQUE)
-                        && args.size() > 1;
+        HirExpr slice = TensorSliceHirBuilder.lower(b, op, target, args);
+        if (slice != null) {
+            return slice;
+        }
         List<HirExpr> dims;
         if (plan.kind() == OpKind.FACTORY_FROM_MMAP && args.size() > 3) {
             dims = List.copyOf(args.subList(3, args.size()));
             args = new ArrayList<>(args.subList(0, 3));
-        } else if (explicitFromArrayDims) {
-            dims = List.copyOf(args.subList(1, args.size()));
-            args = new ArrayList<>(args.subList(0, 1));
         } else {
             dims = buildDimExprs(b, plan, op.span());
         }
@@ -82,8 +79,6 @@ final class TensorHirBuilder {
                             FACTORY_FULL,
                             FACTORY_OF,
                             FACTORY_RAND,
-                            FACTORY_FROM_ARRAY,
-                            FACTORY_FROM_UNIQUE,
                             FACTORY_FROM_MMAP,
                             FACTORY_BUILDER,
                             VIEW_RESHAPE,
@@ -256,7 +251,6 @@ final class TensorHirBuilder {
                         new int[] {axis},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

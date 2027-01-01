@@ -293,11 +293,13 @@ public final class Types {
                         }
                     }
                 }
+                if (backingArrayType == null) {
+                    return true; // The element type is a type variable.
+                }
                 if (expectedHalfKind != Slice.HALF_NONE) {
                     return nd.halfKind == expectedHalfKind;
                 }
-                return nd.halfKind == Slice.HALF_NONE
-                        && (backingArrayType == null || backingArrayType.accepts(nd.backing));
+                return nd.halfKind == Slice.HALF_NONE && backingArrayType.accepts(nd.backing);
             }
             return false;
         }
@@ -335,6 +337,9 @@ public final class Types {
         }
 
         private boolean matchesBacking(Object backing, byte actualHalfKind) {
+            if (backingArrayType == null) {
+                return true; // The element type is a type variable.
+            }
             if (expectedHalfKind == Slice.HALF_F16) {
                 return actualHalfKind == Slice.HALF_F16
                         || (actualHalfKind == Slice.HALF_NONE && backing instanceof Float16[]);
@@ -343,8 +348,7 @@ public final class Types {
                 return actualHalfKind == Slice.HALF_BF16
                         || (actualHalfKind == Slice.HALF_NONE && backing instanceof BFloat16[]);
             }
-            return actualHalfKind == Slice.HALF_NONE
-                    && (backingArrayType == null || backingArrayType.accepts(backing));
+            return actualHalfKind == Slice.HALF_NONE && backingArrayType.accepts(backing);
         }
 
         @Override

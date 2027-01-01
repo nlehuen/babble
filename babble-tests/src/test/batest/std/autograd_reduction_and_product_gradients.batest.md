@@ -216,7 +216,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.matmul(x.index(0, 0))
+    def r = x.matmul(x.select(0, 0))
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
@@ -235,7 +235,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.index(1, 0).matmul(x)
+    def r = x.select(1, 0).matmul(x)
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
@@ -254,7 +254,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.index(0, 0).dot(x.index(0, 1))
+    def r = x.select(0, 0).dot(x.select(0, 1))
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
