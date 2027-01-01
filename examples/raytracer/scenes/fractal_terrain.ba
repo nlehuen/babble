@@ -120,7 +120,7 @@ def spawn = fn (rng: mut Rng, stride: int(> 8)): Droplet -> (
 
 # Moves one droplet one step downhill, eroding or depositing on the way, and returns it, or
 # `null` once it has evaporated, left the grid, reached the lake or stopped on flat ground.
-def flow = fn (heights: mut array of double, stride: int(> 8), drop: Droplet): Droplet? -> (
+def flow = fn (heights: mut array of (double, dyn, dyn), stride: int(> 8), drop: Droplet): Droplet? -> (
     def Droplet(x, z, life, dirX, dirZ, speed, water, sediment) = drop
     def maxCoord: double = 1.0 * (stride - 2)
     if life == 0 or not inside(x, z, maxCoord) then (return null)
@@ -129,15 +129,10 @@ def flow = fn (heights: mut array of double, stride: int(> 8), drop: Droplet): D
     def iz: int = int(z)
     def fx: double = x - ix
     def fz: double = z - iz
-    def idx00: int = iz * stride + ix
-    def idx10: int = idx00 + 1
-    def idx01: int = idx00 + stride
-    def idx11: int = idx01 + 1
-
-    def h00: double = heights.at(idx00)
-    def h10: double = heights.at(idx10)
-    def h01: double = heights.at(idx01)
-    def h11: double = heights.at(idx11)
+    def h00: double = heights.at(iz, ix)
+    def h10: double = heights.at(iz, ix + 1)
+    def h01: double = heights.at(iz + 1, ix)
+    def h11: double = heights.at(iz + 1, ix + 1)
 
     def hOld: double = (h00 * (1.0 - fx) + h10 * fx) * (1.0 - fz) +
         (h01 * (1.0 - fx) + h11 * fx) * fz
@@ -162,9 +157,8 @@ def flow = fn (heights: mut array of double, stride: int(> 8), drop: Droplet): D
     def niz: int = int(nz)
     def nfx: double = nx - nix
     def nfz: double = nz - niz
-    def nIdx: int = niz * stride + nix
-    def hNew: double = (heights.at(nIdx) * (1.0 - nfx) + heights.at(nIdx + 1) * nfx) * (1.0 - nfz) +
-        (heights.at(nIdx + stride) * (1.0 - nfx) + heights.at(nIdx + stride + 1) * nfx) * nfz
+    def hNew: double = (heights.at(niz, nix) * (1.0 - nfx) + heights.at(niz, nix + 1) * nfx) * (1.0 - nfz) +
+        (heights.at(niz + 1, nix) * (1.0 - nfx) + heights.at(niz + 1, nix + 1) * nfx) * nfz
 
     def deltaH: double = hNew - hOld
     def cap: double = maxD(-deltaH * speed * water * 4.5, 0.012)
@@ -177,10 +171,10 @@ def flow = fn (heights: mut array of double, stride: int(> 8), drop: Droplet): D
     ) else (
         -minD((cap - sediment) * 0.28, -deltaH)
     )
-    heights.at(idx00) += deposit * ((1.0 - fx) * (1.0 - fz))
-    heights.at(idx10) += deposit * (fx * (1.0 - fz))
-    heights.at(idx01) += deposit * ((1.0 - fx) * fz)
-    heights.at(idx11) += deposit * (fx * fz)
+    heights.at(iz, ix) += deposit * ((1.0 - fx) * (1.0 - fz))
+    heights.at(iz, ix + 1) += deposit * (fx * (1.0 - fz))
+    heights.at(iz + 1, ix) += deposit * ((1.0 - fx) * fz)
+    heights.at(iz + 1, ix + 1) += deposit * (fx * fz)
 
     def nextSpeed: double = minD(3.5, Vec3(speed, 0.0, maxD(0.0, -deltaH * 4.0)).length())
     Droplet(nx, nz, life - 1, ndx, ndz, nextSpeed, water * 0.97, sediment - deposit)
@@ -189,7 +183,7 @@ def flow = fn (heights: mut array of double, stride: int(> 8), drop: Droplet): D
 # Runs `steps` erosion steps in O(1) stack space (BIP024), spawning a new droplet whenever the
 # current one is spent.
 export def erodeDroplets = fn (
-    heights: mut array of double,
+    heights: mut array of (double, dyn, dyn),
     stride: int(> 8),
     rng: mut Rng,
     steps: int(>= 0),
@@ -251,7 +245,7 @@ export def buildList = fn (
 ): mut unique rt.HittableList -> (
     def stride = gridRes + 1  # `int(9..513)`: the bounds follow the arithmetic.
     def step: double = (2.0 * WORLD_HALF) / gridRes
-    def heights = array of double (stride * stride)
+    def heights = array of double (stride, stride)
 
     # 1. Sample initial rotated FBM alpine island heightfield (`for` loops).
     for iz in 0..<stride do (
@@ -272,7 +266,7 @@ export def buildList = fn (
                 1.0 - (((wx - 1.35) * (wx - 1.35) + (wz + 0.25) * (wz + 0.25)) / 9.0)
             )
             def h: double = -0.34 + island * (0.92 + 1.02 * ridge) + 0.46 * secondary * ridge
-            heights.at(iz * stride + ix) = h
+            heights.at(iz, ix) = h
         )
     )
 
@@ -299,11 +293,10 @@ export def buildList = fn (
         for ix in 0..<gridRes do (
             def x0: double = -WORLD_HALF + ix * step
             def x1: double = x0 + step
-            def idx: int = iz * stride + ix
-            def h00: double = heights.at(idx)
-            def h10: double = heights.at(idx + 1)
-            def h01: double = heights.at(idx + stride)
-            def h11: double = heights.at(idx + stride + 1)
+            def h00: double = heights.at(iz, ix)
+            def h10: double = heights.at(iz, ix + 1)
+            def h01: double = heights.at(iz + 1, ix)
+            def h11: double = heights.at(iz + 1, ix + 1)
 
             def p00: Vec3 = Vec3(x0, h00, z0)
             def p10: Vec3 = Vec3(x1, h10, z0)

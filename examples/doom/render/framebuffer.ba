@@ -85,8 +85,8 @@ export def Framebuffer = class (
     def height: int
 ) (
     def scale: int = if this.width >= 640 then (2) else (1)
-    def pixels: mut array of byte = array of byte (this.width * this.height)
-    private def wipeOld: mut array of byte = array of byte (this.width * this.height)
+    def pixels: mut array of (byte, dyn, dyn) = array of byte (this.height, this.width)  # row, column
+    private def wipeOld: mut array of (byte, dyn, dyn) = array of byte (this.height, this.width)
     private def wipeY: mut array of int = array of int (this.width)
     var wiping: bool = false
     var activePaletteIdx: int = 0
@@ -100,7 +100,7 @@ export def Framebuffer = class (
 
     def setPixel = fn mut (x: int, y: int, colorIdx: int) -> (
         if x >= 0 and x < this.width and y >= 0 and y < this.height then (
-            this.pixels.at(y * this.width + x) = byte.wrap(colorIdx)
+            this.pixels.at(y, x) = byte.wrap(colorIdx)
         )
     )
 
@@ -110,11 +110,7 @@ export def Framebuffer = class (
         def x1 = math.clamp(x + w, 0, this.width)
         def y1 = math.clamp(y + h, 0, this.height)
         if x0 >= x1 or y0 >= y1 then (return)
-        def b = byte.wrap(colorIdx)
-        for py in y0..<y1 do (
-            def row = py * this.width
-            this.pixels.fill(b, row + x0, row + x1)
-        )
+        this.pixels.sliceMut(y0..<y1, x0..<x1).fill(byte.wrap(colorIdx))
     )
 
     def fillRect320 = fn mut (x: int, y: int, w: int, h: int, colorIdx: int): void -> (
@@ -164,7 +160,7 @@ export def Framebuffer = class (
         var steps = 0
         def maxSteps = this.width + clipH + 16
         while steps < maxSteps do (
-            this.pixels.set(y0 * this.width + x0, b)
+            this.pixels.at(y0, x0) = b
             if x0 == x1 and y0 == y1 then (break)
             def e2 = err * 2
             if e2 >= dy then (
@@ -208,12 +204,11 @@ export def Framebuffer = class (
                         while sy < s do (
                             def dy = dyBase + sy
                             if dy >= 0 and dy < this.height then (
-                                def row = dy * this.width
                                 var sx = 0
                                 while sx < s do (
                                     def dx = dxBase + sx
                                     if dx >= 0 and dx < this.width then (
-                                        this.pixels.set(row + dx, mapped)
+                                        this.pixels.at(dy, dx) = mapped
                                     )
                                     sx += 1
                                 )
@@ -257,12 +252,11 @@ export def Framebuffer = class (
                         while sy < s do (
                             def dy = dyBase + sy
                             if dy >= 0 and dy < clipH then (
-                                def row = dy * this.width
                                 var sx = 0
                                 while sx < s do (
                                     def dx = dxBase + sx
                                     if dx >= 0 and dx < this.width then (
-                                        this.pixels.set(row + dx, mapped)
+                                        this.pixels.at(dy, dx) = mapped
                                     )
                                     sx += 1
                                 )
@@ -379,11 +373,7 @@ export def Framebuffer = class (
             def wy = this.wipeY.get(x)
             if wy < this.height then (
                 def shift = math.max(wy, 0)
-                var py = this.height - 1
-                while py >= shift do (
-                    this.pixels.set(py * this.width + x, this.wipeOld.get((py - shift) * this.width + x))
-                    py -= 1
-                )
+                this.wipeOld.slice(0..<this.height - shift, x).copyTo(this.pixels.sliceMut(shift..<this.height, x))
             )
             x += 1
         )

@@ -80,9 +80,9 @@ def runExternalWadCheck = fn io (wadPath: string): void -> (
                         t.assertNear(g.player.angle, savedAng, 0.001, mapName + " quickload restored angle")
                         t.assertEq(g.player.health, savedHp, mapName + " quickload restored health")
                         g.renderAndPresent()
-                        def hashA = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                        def hashA = h.fnv1a32(g.frame.pixels.flattenView())
                         g.renderAndPresent()
-                        def hashB = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+                        def hashB = h.fnv1a32(g.frame.pixels.flattenView())
                         t.assertEq(hashB, hashA, mapName + " deterministic re-render")
 
                         if mapNum == 1 then (

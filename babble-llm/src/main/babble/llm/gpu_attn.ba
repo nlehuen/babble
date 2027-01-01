@@ -16,19 +16,19 @@ export def buildRopePerm = fn (
     interleaved: bool,
 ): shared tensor of (float, headDim, headDim) -> (
     def half = headDim // 2
-    def buf = array of float (headDim * headDim)
+    def buf = array of float (headDim, headDim)
     if interleaved then (
         for i in 0..<half do (
-            buf.at((2 * i + 1) * headDim + 2 * i) = -1.0f
-            buf.at(2 * i * headDim + 2 * i + 1) = 1.0f
+            buf.at(2 * i + 1, 2 * i) = -1.0f
+            buf.at(2 * i, 2 * i + 1) = 1.0f
         )
     ) else (
         for i in 0..<half do (
-            buf.at((i + half) * headDim + i) = -1.0f
-            buf.at(i * headDim + i + half) = 1.0f
+            buf.at(i + half, i) = -1.0f
+            buf.at(i, i + half) = 1.0f
         )
     )
-    (tensor of (float, headDim, headDim)).fromUnique(move(buf), headDim, headDim)
+    freeze(buf)
 )
 
 # Precomputes `[rows, headDim]` expanded RoPE `cos` and `sin` tables for
@@ -44,35 +44,34 @@ export def buildRopeTrigTables = fn (
     shared tensor of (float, rows, headDim),
 ) -> (
     def half = invFreq.size()
-    def cosBuf = array of float (rows * headDim)
-    def sinBuf = array of float (rows * headDim)
+    def cosBuf = array of float (rows, headDim)
+    def sinBuf = array of float (rows, headDim)
     for m in 0..<rows do (
         def pos = startPos + m
-        def base = m * headDim
         if interleaved then (
             for i in 0..<half do (
                 def angle = double(pos) * invFreq.at(i)
                 def cs = float(math.cos(angle))
                 def sn = float(math.sin(angle))
-                cosBuf.at(base + 2 * i) = cs
-                cosBuf.at(base + 2 * i + 1) = cs
-                sinBuf.at(base + 2 * i) = sn
-                sinBuf.at(base + 2 * i + 1) = sn
+                cosBuf.at(m, 2 * i) = cs
+                cosBuf.at(m, 2 * i + 1) = cs
+                sinBuf.at(m, 2 * i) = sn
+                sinBuf.at(m, 2 * i + 1) = sn
             )
         ) else (
             for i in 0..<half do (
                 def angle = double(pos) * invFreq.at(i)
                 def cs = float(math.cos(angle))
                 def sn = float(math.sin(angle))
-                cosBuf.at(base + i) = cs
-                cosBuf.at(base + i + half) = cs
-                sinBuf.at(base + i) = sn
-                sinBuf.at(base + i + half) = sn
+                cosBuf.at(m, i) = cs
+                cosBuf.at(m, i + half) = cs
+                sinBuf.at(m, i) = sn
+                sinBuf.at(m, i + half) = sn
             )
         )
     )
-    def cosT = (tensor of (float, rows, headDim)).fromUnique(move(cosBuf), rows, headDim)
-    def sinT = (tensor of (float, rows, headDim)).fromUnique(move(sinBuf), rows, headDim)
+    def cosT: shared tensor of (float, rows, headDim) = freeze(cosBuf)
+    def sinT: shared tensor of (float, rows, headDim) = freeze(sinBuf)
     tuple(cosT, sinT)
 )
 
@@ -139,8 +138,8 @@ export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
     endPos: int,
     scale: float,
 ): const unique tensor of (float, Hkv, G, D) -> (
-    def kV = kCache.slice(0, startPos, endPos).transpose(0, 1)
-    def vV = vCache.slice(0, startPos, endPos).transpose(0, 1)
+    def kV = kCache.slice(startPos..<endPos, _, _).transpose(0, 1)
+    def vV = vCache.slice(startPos..<endPos, _, _).transpose(0, 1)
     def scores = qG.matmul(kV.transpose(1, 2)) * scale
     def mx = scores.max(2, true)
     def exps = (scores - mx).exp()
@@ -159,10 +158,9 @@ export def buildPrefillMask = fn (
     groupSize: dim,
     slidingWindow: int,
 ): shared tensor of (float, nKv, batch * groupSize, endPos - kvStart) -> (
-    def rows = batch * groupSize
     def seqLen = endPos - kvStart
-    def qArr = array of int (rows)
-    def minArr = array of int (rows)
+    def qArr = array of int (batch * groupSize)
+    def minArr = array of int (batch * groupSize)
     for m in 0..<batch do (
         def qPos = startPos + m
         def minKey = if slidingWindow > 0 and qPos - slidingWindow + 1 > 0 then (
@@ -174,19 +172,15 @@ export def buildPrefillMask = fn (
             minArr.at(mBase + g) = minKey
         )
     )
-    def kArr = array of int (seqLen)
+    def kArr = array of int (endPos - kvStart)
     for s in 0..<seqLen do (
         kArr.at(s) = kvStart + s
     )
-    def qT =
-        (tensor of (int, batch * groupSize))
-        .fromUnique(move(qArr))
-        .unsqueeze(1)
+    def qDense: shared tensor of (int, batch * groupSize) = freeze(qArr)
+    def qT = qDense.unsqueeze(1)
         .broadcast of (batch * groupSize, endPos - kvStart) ()
-    def kT =
-        (tensor of (int, endPos - kvStart))
-        .fromUnique(move(kArr))
-        .unsqueeze(0)
+    def kDense: shared tensor of (int, endPos - kvStart) = freeze(kArr)
+    def kT = kDense.unsqueeze(0)
         .broadcast of (batch * groupSize, endPos - kvStart) ()
     def z = (tensor of (float, 1, 1)).zeros().broadcast of (batch * groupSize, endPos - kvStart) ()
     def neg =
@@ -196,10 +190,8 @@ export def buildPrefillMask = fn (
     var mask2d: shared tensor of (float, batch * groupSize, endPos - kvStart) =
         tensor.where(kT.le(qT), z, neg)
     if slidingWindow > 0 then (
-        def minT =
-            (tensor of (int, batch * groupSize))
-            .fromUnique(move(minArr))
-            .unsqueeze(1)
+        def minDense: shared tensor of (int, batch * groupSize) = freeze(minArr)
+        def minT = minDense.unsqueeze(1)
             .broadcast of (batch * groupSize, endPos - kvStart) ()
         mask2d = tensor.where(kT.ge(minT), mask2d, neg)
     )
@@ -233,8 +225,11 @@ export def gqaFlashPrefillReady of (B: dim, Hkv: dim, G: dim, D: dim, Cap: dim) 
     scale: float,
 ): const unique tensor of (float, Hkv, G * D, B) -> (
     def qG = qG4.reshape of (Hkv, B * G, D) ()
-    def kV = kCache.slice(0, kvStart, endPos).transpose(0, 1)
-    def vV = vCache.slice(0, kvStart, endPos).transpose(0, 1)
+    # As `int`, the bounds leave the number of keys dynamic, so that `mx` needs no explicit broadcast.
+    def first: int = kvStart
+    def end: int = endPos
+    def kV = kCache.slice(first..<end, _, _).transpose(0, 1)
+    def vV = vCache.slice(first..<end, _, _).transpose(0, 1)
     def scores = qG.matmul(kV.transpose(1, 2)) * scale + mask
     def mx = scores.max(2, true)
     def exps = (scores - mx).exp()

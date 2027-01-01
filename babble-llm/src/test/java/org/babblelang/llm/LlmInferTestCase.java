@@ -2316,17 +2316,17 @@ final class LlmInferTestCase {
         script.append(
                 """
                 def runDec = fn (totalTokens: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                    def groupSize: dim = (nHeads // nKv) as dim
                     def cache = mdl.LayerKvCache(nKv, hDim)
                     for pos in 0..<totalTokens do (
                         def slot = pos % 64
-                        def base = slot * hDim
                         for kh in 0..<nKv do (
                             def kt = cache.kTails.get(kh)
                             def vt = cache.vTails.get(kh)
                             for d in 0..<hDim do (
                                 def idx = pos * hDim + d
-                                kt.set(base + d, float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f)
-                                vt.set(base + d, float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f)
+                                kt.at(slot, d) = float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f
+                                vt.at(slot, d) = float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f
                             )
                         )
                         cache.count = pos + 1
@@ -2334,14 +2334,11 @@ final class LlmInferTestCase {
                             cache.commitFullPage()
                         )
                     )
-                    def q = array of float (nHeads * hDim)
-                    for i in 0..<(nHeads * hDim) do (
-                        q.set(i, float(((i * 29) % 97) - 48) * 0.02f)
-                    )
+                    def q = array of float (nHeads, hDim, fn (h, d) -> (float(((h * hDim + d) * 29 % 97) - 48) * 0.02f))
                     def endPos = totalTokens - 1
                     def startPos = if win > 0 and endPos - win + 1 > 0 then (endPos - win + 1) else (0)
                     def scale = float(1.0 / math.sqrt(double(hDim)))
-                    def out = mdl.computeLayerAttention(q, cache, startPos, endPos, nHeads, nHeads // nKv, hDim, scale)
+                    def out = mdl.computeLayerAttention(q.asSlice(), cache, startPos, endPos, groupSize, scale).flattenView()
                     var res = ""
                     for i in 0..<out.size() do (
                         if i > 0 then (res = res + ",")
@@ -2404,17 +2401,17 @@ final class LlmInferTestCase {
         script.append(
                 """
                 def runPre = fn (totalTokens: int, startPos: int, batch: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                    def groupSize: dim = (nHeads // nKv) as dim
                     def cache = mdl.LayerKvCache(nKv, hDim)
                     for pos in 0..<totalTokens do (
                         def slot = pos % 64
-                        def base = slot * hDim
                         for kh in 0..<nKv do (
                             def kt = cache.kTails.get(kh)
                             def vt = cache.vTails.get(kh)
                             for d in 0..<hDim do (
                                 def idx = pos * hDim + d
-                                kt.set(base + d, float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f)
-                                vt.set(base + d, float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f)
+                                kt.at(slot, d) = float(((kh * 31 + idx * 17) % 101) - 50) * 0.02f
+                                vt.at(slot, d) = float(((kh * 23 + idx * 13) % 97) - 48) * 0.02f
                             )
                         )
                         cache.count = pos + 1
@@ -2422,12 +2419,11 @@ final class LlmInferTestCase {
                             cache.commitFullPage()
                         )
                     )
-                    def q = array of float (batch * nHeads * hDim)
-                    for i in 0..<(batch * nHeads * hDim) do (
-                        q.set(i, float(((i * 41) % 103) - 51) * 0.02f)
-                    )
+                    def q = array of float (batch, nHeads, hDim, fn (m, h, d) -> (
+                        float((((m * nHeads + h) * hDim + d) * 41 % 103) - 51) * 0.02f
+                    ))
                     def scale = float(1.0 / math.sqrt(double(hDim)))
-                    def out = mdl.computePrefillAttention(freeze(q), cache, startPos, batch, nHeads, nKv, hDim, win, scale)
+                    def out = mdl.computePrefillAttention(q.asSlice(), cache, startPos, groupSize, win, scale).flattenView()
                     var res = ""
                     for i in 0..<out.size() do (
                         if i > 0 then (res = res + ",")

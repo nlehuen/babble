@@ -12,7 +12,7 @@ def seq = import("seq.ba")
 # Throws TRUNCATED on 0-byte or incomplete headers, CORRUPTION on invalid headers.
 export def inspectFrame = fn (data: array of byte, offset: int = 0, len: int = -1): common.FrameInfo -> (
     def actualLen = common.validateSlice(data.size(), offset, len, "data")
-    def view = data.sliceLen(offset, actualLen)
+    def view = data.slice(offset..<offset + actualLen)
     if actualLen < 4 then (
         throw common.ZstdError(common.ZstdErrorKind.TRUNCATED, "Truncated frame magic", offset)
     )

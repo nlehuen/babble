@@ -94,13 +94,13 @@ export def suite = test.suite("llm.primitives", fn (s: mut test.SuiteBuilder): v
         def caches = kvcache.allocateKvCaches(2, 2, 4)
         t.assertEq(caches.size(), 2)
         def c = caches.at(0)
-        c.kTails.at(0).set(0, 1.25f)
-        c.vTails.at(1).set(3, -2.5f)
+        c.kTails.at(0).at(0, 0) = 1.25f
+        c.vTails.at(1).at(0, 3) = -2.5f
         c.commitFullPage()
         c.count = kvcache.KV_PAGE_SIZE
         t.assertEq(c.kPages.at(0).size(), 1)
-        t.assertNear(double(c.kPages.at(0).get(0).get(0)), 1.25, 0.0001)
-        t.assertNear(double(c.vPages.at(1).get(0).get(3)), -2.5, 0.0001)
+        t.assertNear(double(c.kPages.at(0).get(0).at(0, 0)), 1.25, 0.0001)
+        t.assertNear(double(c.vPages.at(1).get(0).at(0, 3)), -2.5, 0.0001)
         c.reset()
         t.assertEq(c.count, 0)
         t.assertEq(c.kPages.at(0).size(), 0)

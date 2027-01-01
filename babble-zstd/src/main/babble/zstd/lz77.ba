@@ -432,7 +432,7 @@ export def MatchFinder = class () (
 
     private def matchLength = fn (p1: int, p2: int, endPos: int): int -> (
         def maxLen = endPos - p2
-        def mm = this.histBuf.sliceLen(p1, maxLen).mismatch(this.histBuf.sliceLen(p2, maxLen))
+        def mm = this.histBuf.slice(p1..<p1 + maxLen).mismatch(this.histBuf.slice(p2..<p2 + maxLen))
         if mm < 0 then (maxLen) else (mm)
     )
 

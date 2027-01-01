@@ -77,12 +77,12 @@ export def WadArchive = class (
 
     # Zero-copy borrowed slice view over a lump's raw bytes (BIP078-D2)
     def lumpSlice = fn (lump: WadLump): slice of byte -> (
-        this.data.sliceLen(lump.offset, lump.size)
+        this.data.slice(lump.offset..<lump.offset + lump.size)
     )
 
     # Extract a fresh byte copy of a lump (for small assets like SFX)
     def copyLumpBytes = fn (lump: WadLump): mut unique array of byte -> (
-        this.data.sliceLen(lump.offset, lump.size).toArray()
+        this.data.slice(lump.offset..<lump.offset + lump.size).toArray()
     )
 
     # Collect all non-empty lumps between a start/end marker pair (e.g. F_START..F_END)
