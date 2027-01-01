@@ -1,0 +1,131 @@
+# The capability that a written type asks for, and the errors in its qualifiers (BIP053 §4.2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def env = import("babble/types/env.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+
+export def TypeCaps = class (def diags: mut shared list of env.TypeDiag) (
+    # What each alias of the file stands for.
+    def aliases: mut map of (string, ast.TypeAst) = map()
+
+    private def report = fn mut shared (code: string, msg: string, sp: tok.Span): void -> (
+        this.diags.add(env.TypeDiag(code, false, msg, sp))
+    )
+
+    private def unwrapAlias = fn (ta: ast.TypeAst, depth: int = 0): ast.TypeAst -> (
+        if depth > 16 then (return ta)
+        if ta is ast.SimpleTypeAst and ta.typeArgs.isEmpty() then (
+            def target = this.aliases.get(ta.name)
+            if target != null then (return this.unwrapAlias(target, depth + 1))
+        )
+        ta
+    )
+
+    def capOf = fn mut shared (ta: ast.TypeAst?, pos: cm.CapPos): cm.Capability -> (
+        if ta == null then (return cm.defaultForPos(pos))
+        def effTa = this.unwrapAlias(ta)
+        if cm.isSliceTypeAst(effTa) then (
+            if effTa is ast.QualTypeAst then (
+                if effTa.ownership == ast.CapOwn.UNIQUE or effTa.ownership == ast.CapOwn.SHARED then (
+                    this.report(
+                        "E0312",
+                        "slice of T is always borrowed and cannot be unique or shared: " + cm.formatCapTypeAst(effTa),
+                        effTa.capSpan
+                    )
+                )
+            )
+            if pos == cm.CapPos.STORED then (
+                this.report(
+                    "E0306",
+                    "slice of T is always borrowed and cannot be stored in a field or collection: " + cm.formatCapTypeAst(effTa),
+                    ta.span
+                )
+            )
+            def isM = effTa is ast.QualTypeAst and effTa.mutability == ast.CapMut.MUT
+            return if isM then (cm.Capability.MUT_BORROWED) else (cm.Capability.CONST_BORROWED)
+        )
+        var resolved = cm.defaultForPos(pos)
+        if effTa is ast.QualTypeAst then (
+            def rc = cm.resolve(pos, effTa.mutability, effTa.ownership)
+            if rc == null then (
+                if (pos == cm.CapPos.STORED or pos == cm.CapPos.PRIVATE_FIELD) and effTa.ownership == ast.CapOwn.BORROWED then (
+                    this.report("E0306", "Stored position cannot be borrowed: " + cm.formatCapTypeAst(effTa.inner), effTa.capSpan)
+                ) else if pos == cm.CapPos.STORED then (
+                    this.report("E0312", "Capability '" + effTa.ownership.value + "' is not allowed in a stored position", effTa.capSpan)
+                ) else (
+                    this.report("E0312", "Invalid capability qualifier in this position", effTa.capSpan)
+                )
+                resolved = cm.defaultForPos(pos)
+            ) else (
+                resolved = rc
+            )
+            this.checkInner(effTa.inner, resolved)
+            return resolved
+        )
+        if effTa is ast.UnionTypeAst then (
+            var hasArmCap = false
+            var unionCap = resolved
+            for mem in effTa.members do (
+                def um = this.unwrapAlias(mem)
+                if um is ast.QualTypeAst then (
+                    def mc = this.capOf(um, pos)
+                    unionCap = if not hasArmCap then (mc) else (cm.join(unionCap, mc))
+                    hasArmCap = true
+                ) else (
+                    this.checkInner(um, resolved)
+                )
+            )
+            return if hasArmCap then (unionCap) else (resolved)
+        )
+        this.checkInner(effTa, resolved)
+        resolved
+    )
+
+    private def checkInner = fn mut shared (ta: ast.TypeAst, outerCap: cm.Capability): void -> (
+        match ta
+            case is ast.ParenTypeAst then (this.checkInner(ta.inner, outerCap))
+            case is ast.UnionTypeAst then (
+                for mem in ta.members do (
+                    if mem is ast.QualTypeAst then (
+                        this.capOf(mem, cm.CapPos.ANNOTATED_LOCAL)
+                    ) else (
+                        this.checkInner(mem, outerCap)
+                    )
+                )
+            )
+            case is ast.IntersectionTypeAst then (
+                for mem in ta.members do (this.checkInner(mem, outerCap))
+            )
+            case is ast.SimpleTypeAst then (
+                if cm.isStoredContainerName(ta.name) then (
+                    def argPos = if outerCap == cm.Capability.CONST_BORROWED then (
+                        cm.CapPos.BORROWED_VIEW_ARG
+                    ) else (
+                        cm.CapPos.STORED
+                    )
+                    for a in ta.typeArgs do (
+                        if cm.isSliceTypeAst(a) then (
+                            this.report(
+                                "E0306",
+                                "slice of T is always borrowed and cannot be stored in a collection or array: " + cm.formatCapTypeAst(ta),
+                                a.span
+                            )
+                        ) else (
+                            this.capOf(a, argPos)
+                        )
+                    )
+                ) else (
+                    for a in ta.typeArgs do (
+                        this.capOf(a, cm.CapPos.STORED)
+                    )
+                )
+            )
+            case is ast.FnTypeAst then (
+                for p in ta.params do (this.capOf(p.paramType, cm.CapPos.PARAM))
+                if ta.returnType != null then (this.capOf(ta.returnType, cm.CapPos.RETURN))
+            )
+            else ()
+    )
+)

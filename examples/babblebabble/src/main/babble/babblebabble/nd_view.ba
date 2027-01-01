@@ -1,0 +1,149 @@
+# The layout of arrays and slices with any number of axes: a backing array, an offset, and an extent and a positive
+# stride for each axis (BIP108-D4). Pure portable Babble (WASM_BARE-clean).
+
+def vals = import("values.ba")
+
+def Val = vals.Val
+
+export def View = class (
+    def arr: vals.ArrayVal,
+    def offset: int,
+    def dims: shared list of int,
+    def strides: shared list of int
+) (
+    def rank = fn (): int -> (this.dims.size())
+
+    def size = fn (): int -> (
+        var n = 1
+        for d in this.dims do (n *= d)
+        n
+    )
+
+    # Where the element with these indices is in the backing array.
+    def positionOf = fn (indices: list of int): int -> (
+        var at = this.offset
+        for k in 0..<indices.size() do (at += indices.get(k) * this.strides.get(k))
+        at
+    )
+
+    def isContiguous = fn (): bool -> (
+        if this.dims.contains(0) then (return true)
+        var cur = 1
+        for i in 0..<this.dims.size() do (
+            def k = this.dims.size() - 1 - i
+            def d = this.dims.get(k)
+            if d > 1 and this.strides.get(k) != cur then (return false)
+            cur *= d
+        )
+        true
+    )
+)
+
+# The strides of elements that follow each other in memory, the last axis first.
+export def denseStrides = fn (dims: list of int): shared list of int -> (
+    def out = list of int ()
+    var cur = 1
+    for i in 0..<dims.size() do (
+        out.add(0, cur)
+        def d = dims.get(dims.size() - 1 - i)
+        cur *= if d > 1 then (d) else (1)
+    )
+    freeze(out)
+)
+
+def one = fn (v: int): shared list of int -> (freeze(list of int (v)))
+
+# The extents of an array or a slice with several axes, or null for any other value.
+export def extentsOf = fn (v: shared Val): shared list? of int -> (
+    if v is vals.ArrayVal then (return v.dims)
+    if v is vals.SliceVal then (v.dims) else (null)
+)
+
+# `2, 3`, as in the name of a type.
+export def showExtents = fn (dims: list of int): string -> (
+    var out = ""
+    for d in dims do (out += if out == "" then (string(d)) else (", " + string(d)))
+    out
+)
+
+export def viewOf = fn io (v: shared Val): shared View? -> (
+    if v is vals.ArrayVal then (
+        def dims = v.dims otherwise one(vals.arrayItems(v).size())
+        return View(v, 0, dims, denseStrides(dims))
+    )
+    if v is vals.SliceVal then (
+        return View(v.backing, v.offset, v.dims otherwise one(v.length), v.strides otherwise one(v.stride))
+    )
+    null
+)
+
+export def toSlice = fn (w: shared View): shared Val -> (
+    def n = w.size()
+    def off = if n == 0 then (0) else (w.offset)
+    if w.rank() == 1 then (return vals.SliceVal(w.arr, off, n, w.strides.get(0)))
+    vals.SliceVal(w.arr, off, n, 1, w.dims, w.strides)
+)
+
+# The positions of all elements in the backing array, the last axis first.
+export def positions = fn (w: shared View): shared list of int -> (
+    var out: shared list of int = one(w.offset)
+    for k in 0..<w.rank() do (
+        def step = w.strides.get(k)
+        def next = list of int ()
+        for at in out do (for i in 0..<w.dims.get(k) do (next.add(at + i * step)))
+        out = freeze(next)
+    )
+    out
+)
+
+# What is left when one axis has a fixed index.
+export def selected = fn (w: shared View, axis: int, index: int): shared View -> (
+    def dims = list of int ()
+    def strides = list of int ()
+    for k in 0..<w.rank() do (
+        if k != axis then (
+            dims.add(w.dims.get(k))
+            strides.add(w.strides.get(k))
+        )
+    )
+    View(w.arr, w.offset + index * w.strides.get(axis), freeze(dims), freeze(strides))
+)
+
+export def withAxis = fn (w: shared View, axis: int, start: int, extent: int, step: int): shared View -> (
+    def dims = w.dims.copy()
+    def strides = w.strides.copy()
+    dims.set(axis, extent)
+    strides.set(axis, w.strides.get(axis) * step)
+    View(w.arr, w.offset + start * w.strides.get(axis), freeze(dims), freeze(strides))
+)
+
+# The values that a `for` over `v` gives: elements, or slices when `v` has several axes.
+export def crossSections = fn io (v: shared Val): shared list of Val -> (
+    def w = viewOf(v)!
+    def items = vals.arrayItems(w.arr)
+    def out = list of Val ()
+    for i in 0..<w.dims.get(0) do (
+        out.add(if w.rank() == 1 then (items.get(w.offset + i * w.strides.get(0))) else (toSlice(selected(w, 0, i))))
+    )
+    freeze(out)
+)
+
+# Whether a value with the extents `dims` has the extents that a type asks for: -1 is any extent, -2 any number of axes.
+export def fitsDims = fn (dims: list of int, asked: list of int): bool -> (
+    def rest = asked.indexOf(-2)
+    if rest < 0 then (
+        if dims.size() != asked.size() then (return false)
+        return fitsFrom(dims, asked, 0, 0, asked.size())
+    )
+    def after = asked.size() - rest - 1
+    if dims.size() < rest + after then (return false)
+    fitsFrom(dims, asked, 0, 0, rest) and fitsFrom(dims, asked, dims.size() - after, rest + 1, after)
+)
+
+def fitsFrom = fn (dims: list of int, asked: list of int, at: int, askedAt: int, count: int): bool -> (
+    for i in 0..<count do (
+        def want = asked.get(askedAt + i)
+        if want >= 0 and dims.get(at + i) != want then (return false)
+    )
+    true
+)

@@ -7,6 +7,8 @@ def ast = import("babble/syntax/ast.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def se = import("babble/types/scalar_eval.ba")
+def bnd = import("babble/types/bounds.ba")
+def dims = import("babble/types/dims.ba")
 def em = import("babble/effects/effect_model.ba")
 def esc = import("babble/effects/effect_scope.ba")
 def ebnd = import("babble/effects/effect_bounds.ba")
@@ -32,6 +34,26 @@ export def isPrimitiveElemType = fn (recvT: shared m.TType): bool -> (
         )
     )
     false
+)
+
+# Whether each of the first `count` arguments is an index that the types prove to be inside its axis (BIP108-D6).
+export def areNdIndicesProven = fn (recvT: shared m.TType, args: shared list of ast.CallArgAst, count: int, spanTypes: map of (string, m.TType)): bool -> (
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) or not m.isSeq(core) or args.size() < count then (return false)
+    def shape = m.seqShape(core)
+    if not dims.shapeIsFixedRank(shape) or shape.items.size() != count then (return false)
+    for i in 0..<count do (
+        def a = args.get(i)
+        def axis = shape.items.get(i)
+        def extent = if axis is dims.AxisItem then (dims.tryConstEval(axis.dim)) else (null)
+        if extent == null or a.label != null or a.spread then (return false)
+        def c = ebnd.constantIntValue(a.value)
+        def t = exprTypeAt(spanTypes, a.value.span)
+        def iv = if t is m.TPrim then (t.bounds?.intervals) else (null)
+        def fits = if c != null then (c >= 0L and c < extent) else (iv != null and not iv.isEmpty() and bnd.minVal(iv) >= 0L and bnd.maxVal(iv) < extent)
+        if not fits then (return false)
+    )
+    true
 )
 
 export def isNonMutatingListMethod = fn (name: string): bool -> (
@@ -399,8 +421,19 @@ export def applyBuiltinMemberCall = fn (
     def noSafeOrSpread = not rawCallee.safe and not expr.args.isEmpty() and not expr.args.get(0).spread
     def concreteOk = callHermetic and isConcreteCollectionCallNothrow(flow, expr, rawCallee, recT, meth, scope, currentDepth, captured, spanTypes, receiverTypes, h, values)
     def arrOrStrIdxSafe = noSafeOrSpread and (isArrOrSlice or isStr) and ebnd.isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    def isIndexed = meth == "at" or meth == "get" or meth == "set"
+    def ndCount = if meth == "set" then (expr.args.size() - 1) else (expr.args.size())
     if concreteOk then (
         accum.merge(biEff.with(em.EffectFlag.NOTHROW))
+    ) else if isArrOrSlice and isIndexed and ndCount > 1 and areNdIndicesProven(recT, expr.args, ndCount, spanTypes) then (
+        if meth != "set" then (
+            accum.merge(em.PURE_NOTHROW_FLAGS)
+        ) else if isPrimitiveElemType(recT) then (
+            accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+        )
     ) else if (isArrOrSlice or isList) and (meth == "at" or meth == "get") and expr.args.size() == 1 then (
         if arrOrStrIdxSafe then (
             accum.merge(em.PURE_NOTHROW_FLAGS)

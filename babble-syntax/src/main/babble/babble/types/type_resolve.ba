@@ -212,6 +212,9 @@ def resolveSimpleType = fn (
             )
             return applyNullMod(tens.validateTensorType(ta, dtype, scope, h, diags), ta.nullMod)
         )
+        if (nm == "array" or nm == "slice") and ta.typeArgs.size() >= 2 then (
+            return applyNullMod(resolveSeqType(nm, ta.typeArgs, scope, h, diags, resilient), ta.nullMod)
+        )
         def args = list of m.TType ()
         def argCaps = list of string ()
         for a in ta.typeArgs do (
@@ -330,6 +333,22 @@ def resolveSimpleType = fn (
         df.suggestHelp(nm, cands)
     ))
     m.T_UNKNOWN
+)
+
+# `array of (T, d0, ...)` or `slice of (T, d0, ...)`, which has at least one axis (BIP108-D1).
+export def resolveSeqType = fn (
+    base: string,
+    typeArgs: list of ast.TypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared m.TType -> (
+    def elem = resolveTypeAst(typeArgs.get(0), scope, h, diags, resilient)
+    def axes = list of ast.TypeAst ()
+    for i in 1..<typeArgs.size() do (axes.add(typeArgs.get(i)))
+    def shape = tens.parseShapeArgs(freeze(axes), scope, h, diags) otherwise (return m.T_UNKNOWN)
+    m.makeSeq(base, elem, shape, list(storedCapOf(typeArgs.get(0), scope)))
 )
 
 def missingArgs = fn (ta: ast.SimpleTypeAst): env.TypeDiag -> (
@@ -552,7 +571,7 @@ def lookupStaticMember = fn (
         )
         case is m.TGeneric then (
             def elem = if tgt.args.size() >= 1 then (tgt.args.get(0)) else (m.T_UNKNOWN)
-            if tgt.base == "array" and (memberName == "of" or memberName == "empty" or memberName == "fromList") then (
+            if tgt.base == "array" and (memberName == "of" or memberName == "empty" or memberName == "fromList" or (memberName == "rows" and m.isRank1Seq(tgt))) then (
                 return m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("elems", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
             )
             if tgt.base == "tensor" then (
@@ -560,7 +579,7 @@ def lookupStaticMember = fn (
                     return m.MemberSig("builder", m.TFn(list(), list(), -1, m.TGeneric("tensorBuilder", list(elem), tgt.shape)), true)
                 )
                 return match memberName
-                    case "zeros" or "ones" or "eye" or "full" or "of" or "rand" or "fromArray" or "fromUnique" or "fromMmap" then (
+                    case "zeros" or "ones" or "eye" or "full" or "of" or "rand" or "fromMmap" then (
                         m.MemberSig(memberName, m.TFn(list(), list(m.TFnParam("args", m.T_ANY_Q, false, ast.RestKind.VARIADIC)), -1, tgt), true)
                     )
                     case "arange" or "concat" or "stack" or "where" or "einsum" or "contract" then (
@@ -1045,6 +1064,7 @@ export def extractIterableElem = fn (itT: shared m.TType, h: sub.NominalHierarch
             def vt = if core.args.size() >= 2 then (core.args.get(1)) else (m.T_UNKNOWN)
             return m.TGeneric("entry", list(core.args.get(0), vt))
         )
+        if m.isSeq(core) then (return m.crossSection(core))
         return core.args.get(0)
     )
     if core is m.TNominal and h != null then (
@@ -1064,6 +1084,12 @@ export def extractIterableElem = fn (itT: shared m.TType, h: sub.NominalHierarch
     )
     if core is m.TPrim and core.name == "string" then (return m.T_CHAR)
     m.T_UNKNOWN
+)
+
+# The type of arithmetic on `t`: no bounds, and no `dim` either, because a product of two dims can wrap.
+def arithResult = fn (t: shared m.TType): shared m.TType -> (
+    if not (t is m.TPrim) then (return t)
+    if t.name == "dim" then (m.T_INT) else (m.TPrim(t.name))
 )
 
 export def resolveBinaryResult = fn (
@@ -1138,7 +1164,10 @@ export def resolveBinaryResult = fn (
         diags.add(env.TypeDiag("E0242", false, "Cannot mix float16 and bfloat16: convert explicitly", span))
         return m.T_UNKNOWN
     )
-    def tensBin = tens.checkTensorBinaryOp(op, lt, rt, span, h.snapshotDimConstraints(), diags)
+    # An array or a slice next to a tensor stands for a tensor with its elements (BIP108-D2).
+    def lView = if m.isSeq(lt) and rt is m.TGeneric and rt.base == "tensor" then (sub.tensorView(lt)) else (null)
+    def rView = if m.isSeq(rt) and lt is m.TGeneric and lt.base == "tensor" then (sub.tensorView(rt)) else (null)
+    def tensBin = tens.checkTensorBinaryOp(op, lView otherwise lt, rView otherwise rt, span, h.snapshotDimConstraints(), diags)
     if tensBin != null then (return tensBin)
     def wid = sub.widenNumeric(lt, rt)
     if wid != null then (
@@ -1152,13 +1181,13 @@ export def resolveBinaryResult = fn (
                 def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
                 diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
             )
-            return if lt is m.TPrim then (m.TPrim(lt.name)) else (lt)
+            return arithResult(lt)
         )
         if (op == "&" or op == "|" or op == "^") and not (m.isIntegral(lt) and m.isIntegral(rt)) then (
             def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
             diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
         )
-        return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
+        return arithResult(wid)
     )
     if op == "+" or op == "-" or op == "*" or op == "/" or ((op == "//" or op == "%") and (operand.isRange(lt) or operand.isRange(rt))) then (
         operand.checkNumbers(op, lt, rt, leftExpr, rightExpr, span, diags)

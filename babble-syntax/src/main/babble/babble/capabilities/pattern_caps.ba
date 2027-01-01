@@ -25,15 +25,20 @@ export def Parts = class (
     def isImmutable = fn (t: shared m.TType): bool -> (mk.isDeeplyImmutable(t, this.hierarchy))
 )
 
-# The names of `def (a, b) = value`.
-export def bindDestructured = fn (at: Parts, pat: ast.DefDestrPat, scope: mut shared cs.CapScope): void -> (
+# The names of `def (a, b) = value`. The slices that `splitAt` gives have the capability `cap`, and refer to `ref`.
+export def bindDestructured = fn (at: Parts, pat: ast.DefDestrPat, scope: mut shared cs.CapScope, cap: cm.Capability?, ref: ah.ValueRef): void -> (
     match pat
         case is ast.DefDestrBind then (
             def t = at.nameType(pat.span)
-            scope.put(cs.CapEntry(pat.name, if at.isImmutable(t) then (cm.Capability.CONST_SHARED) else (null), t, false, false, false))
+            def core = m.stripNullable(t)
+            if core is m.TGeneric and core.base == "slice" and not ah.isEmptyRef(ref) then (
+                scope.put(cs.CapEntry(pat.name, cap, t, false, false, false, false, ref))
+            ) else (
+                scope.put(cs.CapEntry(pat.name, if at.isImmutable(t) then (cm.Capability.CONST_SHARED) else (null), t, false, false, false))
+            )
         )
-        case is ast.DefDestrTuple then (for el in pat.elems do (bindDestructured(at, el, scope)))
-        case is ast.DefDestrRecord then (for el in pat.elems do (bindDestructured(at, el, scope)))
+        case is ast.DefDestrTuple then (for el in pat.elems do (bindDestructured(at, el, scope, cap, ref)))
+        case is ast.DefDestrRecord then (for el in pat.elems do (bindDestructured(at, el, scope, null, ah.EMPTY_REF)))
 )
 
 # `cap` and `ref` are those of the value that the pattern looks at: each name is a view of it or of a part of it.

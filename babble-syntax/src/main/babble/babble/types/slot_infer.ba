@@ -193,3 +193,24 @@ export def expectedArgTypeForCall = fn (
     )
     null
 )
+
+# What an overload set says about a lambda argument: which of its parameters every candidate lends as `mut`. The types
+# stay unknown, because the candidate is not chosen yet.
+export def lentParamsForOverload = fn (ov: m.TOverload, args: list of ast.CallArgAst, argIdx: int): shared m.TType? -> (
+    def f = args.get(argIdx).value
+    if not (f is ast.FnExpr) then (return null)
+    def caps = list of string ()
+    for alt in ov.alts do (
+        if args.size() > alt.params.size() then (continue)
+        def want = expectedArgTypeForCall(alt, argIdx, args.get(argIdx).label)
+        if not (want is m.TFn) or want.params.size() != f.params.size() then (continue)
+        for i in 0..<want.params.size() do (
+            def cap = want.params.get(i).cap
+            if i == caps.size() then (caps.add(cap)) else if caps.get(i) != cap then (caps.set(i, ""))
+        )
+    )
+    if caps.isEmpty() then (return null)
+    def ps = list of m.TFnParam ()
+    for i in 0..<caps.size() do (ps.add(m.TFnParam(f.params.get(i).name, m.T_UNKNOWN, cap: caps.get(i))))
+    m.TFn(list(), freeze(ps), -1, m.T_UNKNOWN)
+)

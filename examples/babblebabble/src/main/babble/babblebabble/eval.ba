@@ -20,6 +20,8 @@ def bi = import("builtins.ba")
 def matchEval = import("match_eval.ba")
 def classEval = import("class_eval.ba")
 def fsOps = import("flagset_ops.ba")
+def nd = import("nd_ops.ba")
+def axisUses = import("babble/types/axis_uses.ba")
 
 def Val = vals.Val
 def Env = envMod.Env
@@ -31,7 +33,9 @@ def EMPTY_NAMES: shared list of string? = freeze(list of string? ())
 
 def BuiltinMethodVal = record (
     receiver: Val,
-    methodName: string
+    methodName: string,
+    # The extents in `x.reshapeView of (2, dyn)`.
+    dims: list? of int = null
 ) implements Val (
     def kind = fn (): vals.ValKind -> (vals.ValKind.VK_BOUND)
 )
@@ -1151,10 +1155,13 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         def tv = evalExpr(rt, e.target, env, nameHint)
         if rt.state.sig != vals.FlowSignal.NONE then (return tv)
         if tv is vals.ArrayCtorVal and tv.nestedDims == 0 then (
-            if e.typeArgs.size() != 1 then (
+            if e.typeArgs.isEmpty() then (
                 vals.runtimeErrorAt("array of T expects 1 type argument", e.span, rt.currentPath)
             )
-            return objs.makeArrayCtor(e.typeArgs.get(0), env)
+            return objs.makeShapedCtor(e.typeArgs, env)
+        )
+        if tv is BuiltinMethodVal and (tv.methodName == "reshapeView" or tv.methodName == "reshapeViewMut") then (
+            return BuiltinMethodVal(tv.receiver, tv.methodName, objs.resolveDims(e.typeArgs, env))
         )
         if tv is vals.FlagSetCtorVal and tv.schema == null then (
             if e.typeArgs.size() != 1 then (
@@ -1561,21 +1568,26 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
 
     if lhs is ast.CallExpr then (
         def cee = lhs.callee
-        if cee is ast.MemberExpr and not cee.safe and cee.member == "at" and lhs.args.size() == 1 then (
+        if cee is ast.MemberExpr and not cee.safe and cee.member == "at" and not lhs.args.isEmpty() then (
             def recv = evalExpr(rt, cee.target, env, null)
             if rt.state.sig != vals.FlowSignal.NONE then (return recv)
-            def idxVal = evalExpr(rt, lhs.args.get(0).value, env, null)
-            if rt.state.sig != vals.FlowSignal.NONE then (return idxVal)
+            def at = list of Val ()
+            for arg in lhs.args do (
+                def idxVal = evalExpr(rt, arg.value, env, null)
+                if rt.state.sig != vals.FlowSignal.NONE then (return idxVal)
+                at.add(idxVal)
+            )
+            def indices = freeze(at)
             def cur = if a.baseOpCode == ast.BinOp.NONE then (
                 vals.NULL_VAL
             ) else if recv is vals.ArrayVal then (
-                cols.evalArrayMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
+                cols.evalArrayMethod(recv, "get", indices, list of string? (), rt.hook)
             ) else if recv is vals.SliceVal then (
-                cols.evalSliceMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
+                cols.evalSliceMethod(recv, "get", indices, list of string? (), rt.hook)
             ) else if recv is vals.ListVal then (
-                cols.evalListMethod(recv, "get", list of Val (idxVal), rt.hook)
+                cols.evalListMethod(recv, "get", indices, rt.hook)
             ) else if recv is vals.InstanceVal and recv.cls.openBases.contains("list") then (
-                rt.hook.invokeMethod(recv, "get", list of Val (idxVal), EMPTY_NAMES) otherwise vals.NULL_VAL
+                rt.hook.invokeMethod(recv, "get", indices, EMPTY_NAMES) otherwise vals.NULL_VAL
             ) else (
                 vals.runtimeErrorAt("Cannot index .at()", a.span, rt.currentPath)
             )
@@ -1586,20 +1598,24 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
             ) else (
                 ops.evalBinaryCode(a.baseOpCode, a.baseOpCode.value, cur, rv, rt.hook)
             )
+            def withValue = list of Val ()
+            for index in indices do (withValue.add(index))
+            withValue.add(res)
+            def stored = freeze(withValue)
             if recv is vals.ArrayVal then (
-                cols.evalArrayMethod(recv, "set", list of Val (idxVal, res), list of string? (), rt.hook)
+                cols.evalArrayMethod(recv, "set", stored, list of string? (), rt.hook)
                 return res
             )
             if recv is vals.SliceVal then (
-                cols.evalSliceMethod(recv, "set", list of Val (idxVal, res), list of string? (), rt.hook)
+                cols.evalSliceMethod(recv, "set", stored, list of string? (), rt.hook)
                 return res
             )
             if recv is vals.ListVal then (
-                cols.evalListMethod(recv, "set", list of Val (idxVal, res), rt.hook)
+                cols.evalListMethod(recv, "set", stored, rt.hook)
                 return res
             )
             if recv is vals.InstanceVal and recv.cls.openBases.contains("list") then (
-                rt.hook.invokeMethod(recv, "set", list of Val (idxVal, res), EMPTY_NAMES)
+                rt.hook.invokeMethod(recv, "set", stored, EMPTY_NAMES)
                 return res
             )
             vals.runtimeErrorAt("Cannot assign to .at()", a.span, rt.currentPath)
@@ -1697,6 +1713,18 @@ def tryTakeField = fn io (call: shared ast.CallExpr, env: Env): shared Val? -> (
     v
 )
 
+# The value of an argument. A view method takes `_` for a whole axis, and the label of an axis for its number.
+def evalArg = fn io (rt: mut shared EvalRuntime, callee: shared Val, arg: shared ast.Expr, env: Env): shared Val -> (
+    if callee is BuiltinMethodVal and (callee.receiver is vals.ArrayVal or callee.receiver is vals.SliceVal) then (
+        if arg is ast.IdentExpr and arg.name == "_" then (return vals.NULL_VAL)
+        if arg is ast.StringLit then (
+            def axis = axisUses.axisAt(rt.currentPath otherwise "<input>", arg)
+            if axis != null then (return vals.intVal(axis))
+        )
+    )
+    evalExpr(rt, arg, env, null)
+)
+
 def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr, env: Env): shared Val -> (
     def calleeExpr = call.callee
     def argc = call.args.size()
@@ -1742,7 +1770,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     vals.listItems(target).add(a0)
                     return vals.TRUE_VAL
                 )
-            ) else if target is vals.ArrayVal then (
+            ) else if target is vals.ArrayVal and target.dims == null then (
                 if mname == "get" and argc == 1 then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
                     if rt.state.sig != vals.FlowSignal.NONE then (return a0)
@@ -1823,7 +1851,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 def rawVals = list of Val ()
                 var i = 0
                 while i < argc do (
-                    def v = evalExpr(rt, call.args.get(i).value, env, null)
+                    def v = evalArg(rt, callee, call.args.get(i).value, env)
                     if rt.state.sig != vals.FlowSignal.NONE then (return v)
                     rawVals.add(v)
                     i += 1
@@ -1906,7 +1934,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
     def rawSpreads = list of bool ()
     var anySpread = false
     for ca in call.args do (
-        def v = evalExpr(rt, ca.value, env, null)
+        def v = evalArg(rt, callee, ca.value, env)
         if rt.state.sig != vals.FlowSignal.NONE then (return v)
         rawVals.add(v)
         rawNames.add(ca.label)
@@ -2044,6 +2072,7 @@ def invokeVal = fn io (rt: mut shared EvalRuntime, callee: shared Val, args: sha
         return invokeBound(rt, callee.receiver, callee.method, callee.ownerType, args, names)
     )
     if callee is BuiltinMethodVal then (
+        if callee.dims != null then (return nd.reshaped(callee.receiver, callee.dims))
         return invokeBuiltinMethod(rt, callee.receiver, callee.methodName, args, names)
     )
     if callee is vals.OverloadVal then (

@@ -4,6 +4,7 @@
 def math = import("std/math")
 def text = import("std/text")
 def vals = import("values.ba")
+def nv = import("nd_view.ba")
 def ops = import("operators.ba")
 
 def Val = vals.Val
@@ -740,6 +741,9 @@ def clsHasMethod = fn (cls: vals.ClassVal, name: string): bool -> (
 )
 
 export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared vals.GuestIterator -> (
+    if nv.extentsOf(v) != null then (
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, nv.crossSections(v), 0)))
+    )
     if v is vals.ArrayVal then (
         def snap = list of Val ()
         for item in vals.arrayItems(v) do (snap.add(item))
@@ -748,7 +752,7 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
     if v is vals.SliceVal then (
         def snap = list of Val ()
         def items = vals.arrayItems(v.backing)
-        for i in 0..<v.length do (snap.add(items.get(v.offset + i)))
+        for i in 0..<v.length do (snap.add(items.get(v.offset + i * v.stride)))
         return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
     )
     if v is vals.TupleVal then (

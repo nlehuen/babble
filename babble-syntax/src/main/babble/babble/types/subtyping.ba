@@ -654,6 +654,14 @@ def acceptsSameCalls = fn (sub: m.TFn, sup: m.TFn): bool -> (
     true
 )
 
+# The tensor that an array or a slice can stand for, or null when its elements are no tensor elements (BIP108-D2).
+export def tensorView = fn (t: shared m.TType): shared m.TGeneric? -> (
+    if not (t is m.TGeneric) or not m.isSeq(t) then (return null)
+    def elem = t.args.get(0)
+    if not (elem is m.TPrim) or not (elem.name == "bool" or (m.isNumericName(elem.name) and elem.name != "dim")) then (return null)
+    m.TGeneric("tensor", list(m.TPrim(elem.name)), m.seqShape(t))
+)
+
 export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
@@ -769,6 +777,9 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
                 return true
             )
             if sub.args.isEmpty() or sup.args.isEmpty() then (return true)
+            if m.isSeq(sub) and (sub.shape != null or sup.shape != null) then (
+                if not dims.checkShapeSubtype(m.seqShape(sub), m.seqShape(sup), h.snapshotDimConstraints()).ok then (return false)
+            )
             if sub.base == "tuple" then (
                 # Variadic type pack tuple flexibility
                 for a in sub.args do (if m.isUnknown(a) or (a is m.TTypeVar and a.variadic) then (return true))
@@ -777,10 +788,15 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
             if sub.args.size() != sup.args.size() then (return false)
             var i = 0
             while i < sub.args.size() do (
-                if not isSubtype(sub.args.get(i), sup.args.get(i), h, depth + 1) then (return false)
+                if not isSubtype(sub.args.get(i), sup.args.get(i), h, depth + 2) then (return false)
                 i += 1
             )
             return true
+        )
+        # An array or a slice fills the place of a tensor, but not the place of an element that is one (BIP108-D2).
+        if sup.base == "tensor" and m.isSeq(sub) and depth <= 1 then (
+            def asTensor = tensorView(sub)
+            return asTensor != null and isSubtype(asTensor, sup, h, depth + 1)
         )
         # sortedset <: set, sortedmap <: map, list/set/range <: Iterable
         if sub.base == "sortedset" and sup.base == "set" then (
@@ -1083,6 +1099,13 @@ export def lub = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy):
             return m.TGeneric("tensor", a.args, dims.joinShapes(a.shape, b.shape, h.snapshotDimConstraints()))
         )
         return m.TGeneric("tensor", a.args, dims.DYN_RANK_SHAPE)
+    )
+    if a is m.TGeneric and b is m.TGeneric and a.base == b.base and m.isSeq(a) and m.isSeq(b) then (
+        def ea = a.args.get(0)
+        def eb = b.args.get(0)
+        if ea == eb or (m.isSeq(ea) and m.isSeq(eb)) then (
+            return m.makeSeq(a.base, if ea == eb then (ea) else (lub(ea, eb, h)), dims.joinShapes(m.seqShape(a), m.seqShape(b), h.snapshotDimConstraints()), a.argCaps)
+        )
     )
     def wid = widenNumeric(a, b)
     if wid != null then (return wid)

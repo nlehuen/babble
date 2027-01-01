@@ -29,7 +29,7 @@ export def checkSplat = fn (a: ast.TypeAst, resolved: shared m.TType, diags: mut
 )
 
 # Whether `T` stands for the elements of an array in `t`, where a primitive cannot replace it.
-def isArrayElement = fn (t: shared m.TType, name: string, depth: int = 0): bool -> (
+export def isArrayElement = fn (t: shared m.TType, name: string, depth: int = 0): bool -> (
     if depth > 12 then (return false)
     match t
         case is m.TNullable then (isArrayElement(t.inner, name, depth + 1))
@@ -68,6 +68,18 @@ def fillsArray = fn (info: sub.NominalInfo, name: string): bool -> (
 
 def isArrayPrimitive = fn (t: m.TType): bool -> (
     t is m.TPrim and (m.isNumericName(t.name) or t.name == "bool" or t.name == "char")
+)
+
+# `T` when `t` is `array of T`, with one axis, for a type parameter `T`.
+export def arrayElementVar = fn (t: shared m.TType): shared m.TTypeVar? -> (
+    def seq = m.stripNullable(t)
+    if not (seq is m.TGeneric) or seq.base != "array" or not m.isSeq(seq) or not m.isRank1Seq(seq) then (return null)
+    def el = seq.args.get(0)
+    if el is m.TTypeVar and not el.variadic then (el) else (null)
+)
+
+export def isPrimitiveArray = fn (t: m.TType): bool -> (
+    t is m.TGeneric and t.base == "array" and t.args.size() == 1 and isArrayPrimitive(t.args.get(0))
 )
 
 export def primitiveInArray = fn (info: sub.NominalInfo, args: list of m.TType): int -> (

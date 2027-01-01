@@ -1,0 +1,15 @@
+# The axes that calls name by their label, as in `m.dim("row")` (BIP108-D9). A label belongs to a static type, so the
+# checker notes which axis each one means, and the interpreter reads it back. Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+
+def uses: mut map of (string, int) = map()
+
+def keyOf = fn (path: string, lit: ast.StringLit): string -> (
+    path + "@" + string(lit.span.line) + ":" + string(lit.span.start) + ":" + lit.value
+)
+
+export def note = fn io (path: string, lit: ast.StringLit, axis: int): void -> (uses.put(keyOf(path, lit), axis))
+
+# The axis that the label means, or null for a string that is not a label.
+export def axisAt = fn io (path: string, lit: ast.StringLit): int? -> (uses.get(keyOf(path, lit)))

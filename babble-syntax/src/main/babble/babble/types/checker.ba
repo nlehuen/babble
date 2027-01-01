@@ -29,6 +29,7 @@ def missingTypes = import("babble/types/missing_types.ba")
 def operand = import("babble/types/operand_rules.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
+def seq = import("babble/types/seq_calls.ba")
 def dims = import("babble/types/dims.ba")
 def agChk = import("babble/types/autograd.ba")
 def cm = import("babble/capabilities/cap_model.ba")
@@ -54,6 +55,9 @@ export def Checker = class (
     def spanTypes: mut map of (string, shared m.TType) = map()
     # Receiver type of each member access, by the end offset of the member name.
     def receiverTypes: mut map of (int, shared m.TType) = map()
+    # The `recv.at(i, j)` on the left of the assignment that is being checked.
+    private var indexedTarget: tok.Span? = null
+    private var calledMember: tok.Span? = null
     private def declared: mut list of (mut shared env.Binding) = list()
     def exports: mut map of (string, shared m.TType) = map()
     def exportedTypes: mut map of (string, shared m.TType) = map()
@@ -103,6 +107,8 @@ export def Checker = class (
         this.nextNomSeq += 1
         id
     )
+
+    def recordReceiverType = fn mut shared (sp: Span, ty: shared m.TType): void -> (this.receiverTypes.put(sp.end, ty); null)
 
     def recordExprType = fn mut shared (sp: Span, ty: shared m.TType): shared m.TType -> (
         if sp.start >= 0 then (
@@ -614,10 +620,19 @@ export def Checker = class (
                     def tensT = tens.validateTensorType(synthSimple, firstDtype, scope, this.hierarchy, this.diags)
                     return this.recordExprType(expr.span, if m.isUnknown(tensT) then (m.T_UNKNOWN) else (m.TTypeValue(tensT)))
                 )
+                if expr.target is ast.IdentExpr and expr.target.name == "array" and expr.typeArgs.size() >= 2 and scope.lookupBinding("array") == null then (
+                    def arr = tr.resolveSeqType("array", expr.typeArgs, scope, this.hierarchy, this.diags, this.resilient)
+                    return this.recordExprType(expr.span, if m.isUnknown(arr) then (m.T_UNKNOWN) else (m.TTypeValue(arr)))
+                )
                 # Tensor shape/dtype method application: x.reshape/relabel/broadcast/cast/matmulAccum/matmulIndexed of (...)
                 if expr.target is ast.MemberExpr then (
                     def recvT = this.checkExpr(expr.target.target, scope, null)
                     def recvCore = m.stripNullable(recvT)
+                    def reshaped = expr.target.member
+                    if recvCore is m.TGeneric and m.isSeq(recvCore) and (reshaped == "reshapeView" or reshaped == "reshapeViewMut") then (
+                        this.receiverTypes.put(expr.target.span.end, recvT)
+                        return this.recordExprType(expr.span, seq.applyReshape(this, recvCore, reshaped, expr, scope))
+                    )
                     if recvCore is m.TGeneric and recvCore.base == "tensor" then (
                         def mn = expr.target.member
                         if mn == "cast" or mn == "matmulAccum" or mn == "matmulIndexed" or mn == "relabel" or mn == "reshape" or mn == "broadcast" then (
@@ -1008,6 +1023,8 @@ export def Checker = class (
     )
 
     private def checkMemberExpr = fn mut shared io (e: ast.MemberExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        def isCalled = this.calledMember == e.span
+        this.calledMember = null
         def recT = this.checkExpr(e.target, scope, null)
         this.receiverTypes.put(e.span.end, recT)
         if e.target is ast.SuperExpr then (
@@ -1039,6 +1056,15 @@ export def Checker = class (
             ) else if core is m.TTypeVar then (
                 if core.bound == null and not core.variadic and not m.isAnyMember(e.member) then (this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span))
             ) else if not m.isAnyType(core) then (
+                def made: shared m.TType = if core is m.TTypeValue then (core.target) else (core)
+                if m.isSeq(core) then (
+                    this.addErr(if core is m.TGeneric and core.base == "array" then ("E0232") else ("E0201"), "No such name in " + m.formatType(core) + ": " + e.member, e.span)
+                    return this.recordExprType(e.span, m.T_UNKNOWN)
+                )
+                if made is m.TGeneric and m.isSeq(made) then (
+                    this.addErr("E0232", "No such name in array(" + m.formatType(made.args.get(0)) + "): " + e.member, e.span)
+                    return this.recordExprType(e.span, m.T_UNKNOWN)
+                )
                 this.addErr("E0210", "No such member: " + e.member, e.span, "", df.suggestMemberHelp(e.member, recT, this.hierarchy))
             )
             return this.recordExprType(e.span, m.T_UNKNOWN)
@@ -1046,6 +1072,11 @@ export def Checker = class (
         def owner = m.stripNullable(recT)
         if e.member == "length" and owner is m.TGeneric and (owner.base == "array" or owner.base == "slice") then (
             this.addErr(if owner.base == "array" then ("E0232") else ("E0201"), "No such name in " + m.formatType(recT) + ": length (use size())", e.span)
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def notValue = if isCalled then (null) else (seq.notValue(recT, e.member, sig.ty is m.TFn))
+        if notValue != null then (
+            this.addErr(if m.isSeq(owner) then ("E0232") else ("E0201"), notValue, e.span)
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
         if owner is m.TIntersection then (
@@ -1112,6 +1143,8 @@ export def Checker = class (
         if e.callee is ast.TypeApplyExpr and e.callee.target is ast.IdentExpr and env.isCoreCollectionFactoryName(e.callee.target.name) and scope.lookupBinding(e.callee.target.name) == null then (
             return decls.checkTypedCollectionCall(this, ast.CoreCollectionKind.fromValue(e.callee.target.name)!, e.callee, e.args, e.span, scope, expected)
         )
+        def called = if e.callee is ast.TypeApplyExpr then (e.callee.target) else (e.callee)
+        this.calledMember = if called is ast.MemberExpr then (called.span) else (null)
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
         def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
         if e.callee is ast.MemberExpr and not isSafeCall then (
@@ -1119,13 +1152,33 @@ export def Checker = class (
             def agRes = agChk.tryCheckAutogradCall(this, e, agRecvT, scope, expected)
             if agRes != null then (return this.recordExprType(e.span, agRes))
         )
+        if e.callee is ast.MemberExpr and not m.isUnknown(rawCalleeT) then (
+            def seqRecvT = this.receiverTypes.get(e.callee.span.end)
+            def isTarget = this.indexedTarget == e.span
+            if isTarget then (this.indexedTarget = null)
+            def place = if isTarget then (seq.checkIndexedTarget(this, e, seqRecvT, scope)) else (null)
+            def seqRes = if place != null then (
+                place
+            ) else if seqRecvT is m.TTypeValue then (
+                seq.checkStatic(this, seqRecvT.target, e.callee.member, e, scope, expected)
+            ) else (
+                seq.checkMethod(this, e, seqRecvT, scope, expected) otherwise seq.checkTensorView(this, e, seqRecvT, scope)
+            )
+            if seqRes != null then (return this.recordExprType(e.span, seqRes))
+        )
         def effCalleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
         def savedBinDepth = this.integralBinDepth
         this.integralBinDepth = 0
         def argTypes = list of m.TType ()
         for ai in 0..<e.args.size() do (
             def a = e.args.get(ai)
-            def expArgT = if a.value is ast.FnExpr then (si.expectedArgTypeForCall(effCalleeT, ai, a.label)) else (null)
+            def expArgT = if not (a.value is ast.FnExpr) then (
+                null
+            ) else if effCalleeT is m.TOverload then (
+                si.lentParamsForOverload(effCalleeT, e.args, ai)
+            ) else (
+                cc.lambdaSlot(effCalleeT, si.expectedArgTypeForCall(effCalleeT, ai, a.label), e.args, freeze(argTypes.copy()), this.hierarchy)
+            )
             argTypes.add(this.checkExpr(a.value, scope, expArgT))
         )
         if e.callee is ast.MemberExpr and e.callee.member == "remove" and argTypes.size() == 1 then (
@@ -1178,11 +1231,13 @@ export def Checker = class (
                     def made = if specRes == null and callRecvT is m.TTypeValue then (callRecvT.target) else if argList.isEmpty() and expected != null then (m.stripNullable(expected)) else (specRes)
                     if made is m.TGeneric and made.base == "array" and made.args.size() == 1 then (fac.checkArrayOf(made.args.get(0), e.args, e.span, this.diags))
                 )
+                if mn == "of" and specRes is m.TGeneric and specRes.base == "array" then (return this.recordExprType(e.span, seq.withCount(specRes, e.args)))
                 if specRes != null then (return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(specRes)) else (specRes)))
             ) else if mn == "matmul" and argList.size() == 1 then (
                 def rt = this.receiverTypes.get(e.callee.span.end)
                 def rc = if rt != null then (m.stripNullable(rt)) else (m.T_UNKNOWN)
-                def rhsC = m.stripNullable(argList.get(0))
+                def given = m.stripNullable(argList.get(0))
+                def rhsC: shared m.TType = if m.isSeq(given) then (sub.tensorView(given) otherwise given) else (given)
                 if rc is m.TGeneric and rc.base == "tensor" and rhsC is m.TGeneric and rhsC.base == "tensor" then (
                     return this.recordExprType(e.span, tens.checkMatmul(rc, rhsC, this.hierarchy.snapshotDimConstraints(), e.span, this.diags))
                 )
@@ -1239,10 +1294,16 @@ export def Checker = class (
                         )
                     )
                 )
-                this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
+                if callRecvT is m.TTypeValue and e.callee is ast.MemberExpr and e.callee.member == "of" then (ret = seq.withCount(ret, e.args))
+                def made: shared m.TType = if isSafeCall then (m.makeNullable(ret)) else (ret)
+                this.recordExprType(e.span, seq.refineRank1(this, e, callRecvT, argList, scope, made))
             )
             case is m.TOverload then (
-                def ret = cc.resolveOverloadCall(calleeT, e.args, argList, e.span, scope, this.hierarchy, this.diags)
+                # The checks that follow see the alternative that the call uses.
+                var chosen: shared m.TFn? = null
+                def ret = cc.resolveOverloadCall(calleeT, e.args, argList, e.span, scope, this.hierarchy, this.diags, fn io (alt: shared m.TFn): void -> (chosen = alt))
+                def alternative = chosen
+                if alternative != null then (this.spanTypes.put(string(e.callee.span.start) + ":" + string(e.callee.span.end), alternative))
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
             )
             case is m.TUnion then (
@@ -1405,6 +1466,7 @@ export def Checker = class (
             )
             case is ast.CallExpr then (
                 if e.lhs.callee is ast.MemberExpr and e.lhs.callee.member == "at" and not e.lhs.callee.safe then (
+                    this.indexedTarget = e.lhs.span
                     lhsT = this.checkExpr(e.lhs, scope, null)
                 ) else (
                     this.checkExpr(e.lhs, scope, null)

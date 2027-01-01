@@ -1,0 +1,677 @@
+# What the calls of arrays and slices share: their arguments, axes and extents, and the factories (BIP108).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def dims = import("babble/types/dims.ba")
+def axisUses = import("babble/types/axis_uses.ba")
+def bnd = import("babble/types/bounds.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def se = import("babble/types/scalar_eval.ba")
+def cc = import("babble/types/call_check.ba")
+def nar = import("babble/types/narrowing.ba")
+def tens = import("babble/types/tensors.ba")
+def fac = import("babble/types/factory_check.ba")
+def Span = tok.Span
+
+def T_RANGE = m.TGeneric("range", list(m.T_INT))
+export def DYN_2D = dims.TensorShape(list(dims.AxisItem(null, dims.DIM_DYN), dims.AxisItem(null, dims.DIM_DYN)))
+
+# An integer literal, with its sign.
+export def constInt = fn (e: ast.Expr): long? -> (
+    def cur = se.unwrapSingleBlock(e)
+    match cur
+        case is ast.IntLit then (bnd.parseCheckedLong(cur.text, false))
+        case is ast.NegateExpr then (
+            def v = constInt(cur.operand) otherwise (return null)
+            0L - v
+        )
+        else (null)
+)
+
+def showBounds = fn (iv: list of long): string -> ("[" + string(bnd.minVal(iv)) + ".." + string(bnd.maxVal(iv)) + "]")
+
+# The type of a `var` that starts with a value of type `t`: later values may have other axes.
+export def widenForVar = fn (t: shared m.TType): shared m.TType -> (
+    match t
+        case is m.TNullable then (m.makeNullable(widenForVar(t.inner)))
+        case is m.TGeneric then (if m.isSeq(t) and t.shape != null then (m.makeSeq(t.base, t.args.get(0), dims.widenAxes(t.shape), t.argCaps)) else (t))
+        else (t)
+)
+
+export def dimAt = fn (shape: dims.TensorShape, axis: int): dims.DimExpr -> (
+    def it = shape.items.get(axis)
+    if it is dims.AxisItem then (it.dim) else (dims.DIM_DYN)
+)
+
+def labelAt = fn (shape: dims.TensorShape, axis: int): string? -> (
+    def it = shape.items.get(axis)
+    if it is dims.AxisItem then (it.label) else (null)
+)
+
+export def withAxis = fn (shape: dims.TensorShape, axis: int, dim: dims.DimExpr): dims.TensorShape -> (
+    def out = list of dims.ShapeItem ()
+    for i in 0..<shape.items.size() do (out.add(if i == axis then (dims.AxisItem(labelAt(shape, i), dim)) else (shape.items.get(i))))
+    dims.TensorShape(freeze(out))
+)
+
+export def withoutAxis = fn (shape: dims.TensorShape, axis: int): dims.TensorShape -> (
+    def out = list of dims.ShapeItem ()
+    for i in 0..<shape.items.size() do (if i != axis then (out.add(shape.items.get(i))))
+    dims.TensorShape(freeze(out))
+)
+
+# The number of elements when every axis is known.
+export def elementCount = fn (shape: dims.TensorShape): long? -> (
+    var n = 1L
+    for it in shape.items do (
+        if not (it is dims.AxisItem) then (return null)
+        def d = dims.tryConstEval(it.dim) otherwise (return null)
+        n *= d
+    )
+    n
+)
+
+export def exactInt = fn (v: long): shared m.TType -> (se.makeBoundedType("int", bnd.exactIntervals(v)))
+
+export def atLeast = fn (v: long): shared m.TType -> (se.makeBoundedType("int", bnd.rangeIntervals(v, bnd.INT_MAX)))
+
+def disjoint = fn (a: dims.TensorShape, b: dims.TensorShape): bool -> (
+    if not dims.shapeIsFixedRank(a) or not dims.shapeIsFixedRank(b) then (return false)
+    if a.items.size() != b.items.size() then (return true)
+    for i in 0..<a.items.size() do (
+        def x = dims.tryConstEval(dimAt(a, i))
+        def y = dims.tryConstEval(dimAt(b, i))
+        if x != null and y != null and x != y then (return true)
+    )
+    false
+)
+
+export def isBlasElement = fn (t: shared m.TType): bool -> (t is m.TPrim and t.bounds == null and (t.name == "float" or t.name == "double"))
+
+# One selector of `.slice(...)`: a whole axis, a range of it, or one index, which removes the axis.
+export def SelKind = enum (
+    def ALL
+    def RANGE
+    def INDEX
+    # The type of the selector is not known.
+    def UNKNOWN
+)
+
+export def Selector = record (kind: SelKind, dim: dims.DimExpr, ty: m.TType)
+
+export def isStepCall = fn (e: ast.Expr): bool -> (
+    e is ast.CallExpr and e.callee is ast.MemberExpr and not e.callee.safe and e.callee.member == "step" and e.args.size() == 1 and e.args.get(0).label == null and not e.args.get(0).spread
+)
+
+export def isReversed = fn (e: ast.Expr): bool -> (
+    if not (e is ast.CallExpr) or not (e.callee is ast.MemberExpr) or e.callee.safe then (return false)
+    if e.callee.member == "reversed" and e.args.isEmpty() then (return true)
+    isStepCall(e) and isReversed(se.unwrapSingleBlock(e.callee.target))
+)
+
+# What an expression says, without its spaces and outer parentheses, for the names and literals that bounds are made of.
+def sameText = fn (a: ast.Expr, b: ast.Expr): bool -> (
+    def x = se.unwrapSingleBlock(a)
+    def y = se.unwrapSingleBlock(b)
+    def xk = nar.exprChainKey(x)
+    if xk != null then (return xk == nar.exprChainKey(y))
+    match x
+        case is ast.IntLit then (y is ast.IntLit and x.text == y.text)
+        case is ast.BinaryExpr then (y is ast.BinaryExpr and x.op == y.op and sameText(x.left, y.left) and sameText(x.right, y.right))
+        else (false)
+)
+
+# The `k` of `lo..<lo + k`, which is known even when `lo` is not.
+def fixedDistance = fn (lo: ast.Expr, hi: ast.Expr): long? -> (
+    def h = se.unwrapSingleBlock(hi)
+    if not (h is ast.BinaryExpr) or h.op != "+" then (return null)
+    def r = constInt(h.right)
+    if r != null and sameText(h.left, lo) then (return r)
+    def l = constInt(h.left)
+    if l != null and sameText(h.right, lo) then (return l)
+    null
+)
+
+# `_` as a selector, unless the program has a name for it.
+export def isWildcard = fn (e: ast.Expr, scope: env.TypeScope): bool -> (
+    e is ast.IdentExpr and e.name == "_" and scope.lookupBindingConst("_") == null
+)
+
+# Arguments, axes and shapes of one call.
+export def SeqCall = class (
+    def host: mut shared env.CheckerHost,
+    def span: Span,
+    def args: shared list of ast.CallArgAst,
+    def scope: mut shared env.TypeScope
+) (
+    def err = fn mut shared (msg: string, sp: Span): shared m.TType -> (
+        this.host.getDiags().add(env.typeErr(msg, sp))
+        m.T_UNKNOWN
+    )
+
+    private def hier = fn mut shared (): mut shared sub.NominalHierarchy -> (this.host.getHierarchy())
+
+    private def constraints = fn mut shared (): list of dims.DimConstraint -> (this.hier().snapshotDimConstraints())
+
+    def typeAll = fn mut shared io (): void -> (
+        for a in this.args do (if not isWildcard(a.value, this.scope) then (this.host.checkExpr(a.value, this.scope, null)))
+        null
+    )
+
+    # Reports `v`, of type `got`, when it cannot stand for a `want`.
+    def fits = fn mut shared (v: ast.Expr, got: shared m.TType, want: shared m.TType): bool -> (
+        def h = this.hier()
+        def eff = se.refineForTarget(v, got, want, this.scope, h)
+        if sub.isSubtype(eff, want, h) or cc.isIntLitForTarget(v, want) then (return true)
+        if not tens.tryReportTensorMismatch(eff, want, v.span, h, this.host.getDiags()) then (
+            this.err("Type error: expected " + m.formatType(want) + ", got " + m.formatType(got), v.span)
+        )
+        false
+    )
+
+    def check = fn mut shared io (v: ast.Expr, want: shared m.TType): shared m.TType -> (
+        def got = this.host.checkExpr(v, this.scope, want)
+        this.fits(v, got, want)
+        got
+    )
+
+    def positional = fn mut shared io (name: string, least: int, most: int): bool -> (
+        for a in this.args do (
+            if a.label != null or a.spread then (
+                this.typeAll()
+                this.err("Positional arguments required in " + name, a.span)
+                return false
+            )
+        )
+        def n = this.args.size()
+        if n >= least and n <= most then (return true)
+        this.typeAll()
+        def want = if least == most then (string(least)) else (string(least) + ".." + string(most))
+        this.err("Wrong number of arguments for " + name + ": expected " + want + ", got " + string(n), this.span)
+        false
+    )
+
+    def boundsOf = fn mut shared (v: ast.Expr): shared list? of long -> (se.evalExprBounds(v, this.scope, this.hier(), "int"))
+
+    # The bounds that the type of a variable gives, if it has any.
+    private def declaredBounds = fn mut shared (v: ast.Expr): shared list? of long -> (
+        def cur = se.unwrapSingleBlock(v)
+        def t = if cur is ast.IdentExpr then (this.scope.lookupBindingConst(cur.name)?.ty) else (null)
+        if t is m.TPrim then (t.bounds?.intervals) else (null)
+    )
+
+    # An expression that names the extent of an axis.
+    def dimOf = fn mut shared (v: ast.Expr): dims.DimExpr? -> (
+        def c = constInt(v)
+        if c != null then (return if c >= 0L then (dims.DimConst(c)) else (null))
+        def path = this.pathDim(v)
+        if path != null and not dims.hasDyn(path) then (
+            def known = dims.tryConstEval(path)
+            return if known != null and known < 0L then (null) else (dims.simplifyDim(path))
+        )
+        def iv = this.boundsOf(v)
+        if iv != null and bnd.isConstant(iv) and bnd.minVal(iv) >= 0L then (return dims.DimConst(bnd.minVal(iv)))
+        null
+    )
+
+    # The dim that `x.dim(1)` gives for a local `x` with a known shape.
+    private def extentCall = fn mut shared (e: ast.Expr): dims.DimExpr? -> (
+        if not (e is ast.CallExpr) or not (e.callee is ast.MemberExpr) or e.callee.member != "dim" or e.args.size() != 1 then (return null)
+        def target = se.unwrapSingleBlock(e.callee.target)
+        if not (target is ast.IdentExpr) then (return null)
+        def t = this.scope.lookupNarrowed(target.name) otherwise this.scope.lookupBindingConst(target.name)?.ty
+        def axis = constInt(e.args.get(0).value)
+        if not (t is m.TGeneric) or axis == null then (return null)
+        def shape = if m.isSeq(t) then (m.seqShape(t)) else if t.base == "tensor" then (t.shape) else (null)
+        if shape == null or not dims.shapeIsFixedRank(shape) or axis < 0L or axis >= long(shape.items.size()) then (return null)
+        dimAt(shape, int(axis))
+    )
+
+    private def pathDim = fn mut shared (v: ast.Expr): dims.DimExpr? -> (
+        def cur = se.unwrapSingleBlock(v)
+        if cur is ast.IntLit then (
+            def c = constInt(cur) otherwise (return null)
+            return dims.DimConst(c)
+        )
+        if cur is ast.BinaryExpr then (
+            def op = match cur.op
+                case "+" then (ast.DimBinOp.ADD)
+                case "-" then (ast.DimBinOp.SUB)
+                case "*" then (ast.DimBinOp.MUL)
+                case "//" then (ast.DimBinOp.DIV)
+                else (return null)
+            def l = this.pathDim(cur.left) otherwise (return null)
+            def r = this.pathDim(cur.right) otherwise (return null)
+            return dims.DimBin(op, l, r)
+        )
+        def named = if cur is ast.IdentExpr then (this.scope.lookupBindingConst(cur.name)) else (null)
+        def extent = this.extentCall(if named != null and not named.isVar then (named.initExpr otherwise cur) else (cur))
+        if extent != null then (return extent)
+        def chain = nar.exprChainKey(cur) otherwise (return null)
+        def parts = dims.splitPath(chain)
+        if parts.at(0) == "dyn" then (return null)
+        def fields = list of string ()
+        for i in 1..<parts.size() do (fields.add(parts.at(i)))
+        def unheard = list of env.TypeDiag ()
+        tens.resolveDimPathParts(parts.at(0), freeze(fields), cur.span, this.scope, this.hier(), unheard, set())
+    )
+
+    # The axis that `v` names by number or by label; -1 when it is known only at run time.
+    def axisOf = fn mut shared io (v: ast.Expr, shape: dims.TensorShape, allowDynamic: bool): int? -> (
+        def got = this.host.checkExpr(v, this.scope, null)
+        def isFixed = dims.shapeIsFixedRank(shape)
+        if got is m.TPrim and got.name == "string" then (
+            def lit = se.unwrapSingleBlock(v)
+            if not (lit is ast.StringLit) then (
+                this.err("Axis label must be a compile-time constant string", v.span)
+                return null
+            )
+            if not isFixed then (
+                this.err("Cannot resolve axis label '" + lit.value + "' on dynamic-rank shape " + dims.formatShape(shape), v.span)
+                return null
+            )
+            for i in 0..<shape.items.size() do (if labelAt(shape, i) == lit.value then (
+                axisUses.note(this.host.getSourcePath(), lit, i)
+                return i
+            ))
+            this.err("Unknown axis label: " + lit.value + " in " + dims.formatShape(shape), v.span)
+            return null
+        )
+        this.fits(v, got, m.T_INT)
+        def c = constInt(v)
+        if c == null then (
+            if allowDynamic or not isFixed then (return -1)
+            this.err("Axis index must be a compile-time constant int or string label", v.span)
+            return null
+        )
+        if not isFixed then (return if allowDynamic then (-1) else (int(c)))
+        def rank = shape.items.size()
+        def axis = if c < 0L then (c + long(rank)) else (c)
+        if axis < 0L or axis >= long(rank) then (
+            this.err("Axis " + string(c) + " out of bounds for rank " + string(rank), v.span)
+            return null
+        )
+        int(axis)
+    )
+
+    # Reports an index that is never inside its axis.
+    def checkIndex = fn mut shared (owner: string, shape: dims.TensorShape, axis: int, v: ast.Expr): void -> (
+        if not dims.shapeIsFixedRank(shape) or axis < 0 or axis >= shape.items.size() then (return)
+        def dim = dimAt(shape, axis)
+        if dim is dims.DimDyn then (return)
+        def c = constInt(v)
+        def iv = this.declaredBounds(v) otherwise this.boundsOf(v)
+        if (c != null and c < 0L) or (iv != null and bnd.maxVal(iv) < 0L) then (
+            def shown = if c != null then (string(c)) else (showBounds(iv!))
+            this.err(owner + " index out of bounds: negative index " + shown + " on axis " + string(axis), v.span)
+            return
+        )
+        def extent = dims.tryConstEval(dim) otherwise (return)
+        if (c != null and c >= extent) or (iv != null and bnd.minVal(iv) >= extent) then (
+            def shown = if c != null then (string(c)) else (showBounds(iv!))
+            this.err(owner + " index out of bounds: index " + shown + " on axis " + string(axis) + " of extent " + string(extent), v.span)
+        )
+        null
+    )
+
+    # Indices that stand for one element; `atSpan` is reported when their number is wrong.
+    def checkIndices = fn mut shared io (owner: string, call: string, shape: dims.TensorShape, count: int, atSpan: Span): bool -> (
+        for i in 0..<count do (
+            this.check(this.args.get(i).value, m.T_INT)
+            this.checkIndex(owner, shape, i, this.args.get(i).value)
+        )
+        if not dims.shapeIsFixedRank(shape) or count == shape.items.size() then (return true)
+        this.err(owner + " rank mismatch: " + call + "() expects " + string(shape.items.size()) + " index argument(s) for " + dims.formatShape(shape) + ", got " + string(count), atSpan)
+        false
+    )
+
+    # The extent of `lo..hi` cut in steps of `step`.
+    private def rangeExtent = fn mut shared (r: ast.RangeExpr, step: long): dims.DimExpr -> (
+        def fixed = fixedDistance(r.lo, r.hi)
+        if fixed != null then (
+            def n = fixed + (if r.inclusive then (1L) else (0L))
+            if n >= 0L then (return dims.DimConst((n + step - 1L) // step))
+        )
+        def lo = this.dimOf(r.lo) otherwise (return dims.DIM_DYN)
+        def hi = this.dimOf(r.hi) otherwise (return dims.DIM_DYN)
+        def end = if r.inclusive then (dims.simplifyDim(dims.DimBin(ast.DimBinOp.ADD, hi, dims.DIM_ONE))) else (hi)
+        def lc = dims.tryConstEval(lo)
+        def ec = dims.tryConstEval(end)
+        if lc != null and ec != null then (return dims.DimConst(if ec <= lc then (0L) else ((ec - lc + step - 1L) // step)))
+        def span = if lc == 0L then (end) else (dims.DimBin(ast.DimBinOp.SUB, end, lo))
+        if step == 1L then (return dims.simplifyDim(span))
+        dims.simplifyDim(dims.DimBin(ast.DimBinOp.DIV, dims.DimBin(ast.DimBinOp.ADD, span, dims.DimConst(step - 1L)), dims.DimConst(step)))
+    )
+
+    private def boundOf = fn mut shared (v: ast.Expr): long? -> (
+        def c = constInt(v)
+        if c != null then (return c)
+        def iv = this.boundsOf(v)
+        if iv != null and bnd.isConstant(iv) then (bnd.minVal(iv)) else (null)
+    )
+
+    # `lo..<hi` and `(lo..<hi).step(k)` written in place, which may be empty at a boundary; null for other expressions.
+    private def writtenRange = fn mut shared io (v: ast.Expr, shape: dims.TensorShape, axis: int): dims.DimExpr? -> (
+        var step: ast.Expr? = null
+        var inner = v
+        if v is ast.CallExpr and v.callee is ast.MemberExpr and isStepCall(v) then (
+            step = v.args.get(0).value
+            inner = se.unwrapSingleBlock(v.callee.target)
+        )
+        if not (inner is ast.RangeExpr) then (return null)
+        def r = inner
+        this.check(r.lo, m.T_INT)
+        this.check(r.hi, m.T_INT)
+        this.host.recordExprType(r.span, T_RANGE)
+        var by: long? = 1L
+        if step != null and v is ast.CallExpr and v.callee is ast.MemberExpr then (
+            this.host.recordExprType(v.callee.target.span, T_RANGE)
+            this.host.recordReceiverType(v.callee.span, T_RANGE)
+            this.check(step, m.T_INT)
+            this.host.recordExprType(v.span, T_RANGE)
+            by = constInt(step)
+            def iv = this.boundsOf(step)
+            if by != null and by <= 0L then (
+                this.err("Slice range step must be > 0, got " + string(by), step.span)
+            ) else if by == null and iv != null and bnd.maxVal(iv) <= 0L then (
+                this.err("Slice range step must be > 0, got " + showBounds(iv), step.span)
+            )
+        )
+        def lo = this.boundOf(r.lo)
+        def hi = this.boundOf(r.hi)
+        def loIv = this.boundsOf(r.lo)
+        if lo != null and lo < 0L then (
+            this.err("Slice range out of bounds: start " + string(lo) + " < 0", r.span)
+        ) else if loIv != null and bnd.maxVal(loIv) < 0L then (
+            this.err("Slice range out of bounds: start " + showBounds(loIv) + " < 0", r.span)
+        )
+        if lo != null and hi != null and lo > hi then (this.err("Slice range out of bounds: start " + string(lo) + " > end " + string(hi), r.span))
+        if axis >= 0 and hi != null and dims.shapeIsFixedRank(shape) and axis < shape.items.size() then (
+            def extent = dims.tryConstEval(dimAt(shape, axis))
+            def end = if r.inclusive then (hi + 1L) else (hi)
+            if extent != null and end > extent then (
+                this.err("Slice range out of bounds: end " + string(end) + " exceeds axis " + string(axis) + " extent " + string(extent), r.span)
+            )
+        )
+        if by == null or by <= 0L then (return dims.DIM_DYN)
+        this.rangeExtent(r, by)
+    )
+
+    def selector = fn mut shared io (v: ast.Expr, shape: dims.TensorShape, axis: int, allowIndex: bool): Selector? -> (
+        def cur = se.unwrapSingleBlock(v)
+        if isReversed(cur) then (
+            this.host.checkExpr(v, this.scope, null)
+            this.err("Reversed range is not allowed in slice (strides must be >= 1)", v.span)
+            return null
+        )
+        def written = this.writtenRange(cur, shape, axis)
+        if written != null then (
+            this.host.recordExprType(v.span, T_RANGE)
+            return Selector(SelKind.RANGE, written, T_RANGE)
+        )
+        def t = this.host.checkExpr(v, this.scope, null)
+        if m.isUnknown(t) then (return Selector(if allowIndex then (SelKind.UNKNOWN) else (SelKind.RANGE), dims.DIM_DYN, t))
+        if t is m.TGeneric and t.base == "range" then (
+            def el = if t.args.isEmpty() then (m.T_UNKNOWN) else (t.args.get(0))
+            if not m.isUnknown(el) and not (el is m.TPrim and m.isIntegralName(el.name) and el.name != "long") then (
+                this.err("Slice range selector must be range of int, got " + m.formatType(t), v.span)
+                return null
+            )
+            return Selector(SelKind.RANGE, dims.DIM_DYN, t)
+        )
+        if allowIndex and m.isIntegral(t) and sub.isSubtype(t, m.T_INT, this.hier()) then (return Selector(SelKind.INDEX, dims.DIM_DYN, t))
+        def want = if allowIndex then ("Slice selector must be _, range of int, or int") else ("Slice range must be range of int")
+        this.err(want + ", got " + m.formatType(t), v.span)
+        null
+    )
+
+    # The shape that the selectors of `.slice(...)` leave, or null when they are wrong.
+    def selectors = fn mut shared io (owner: string, name: string, shape: dims.TensorShape): dims.TensorShape? -> (
+        if this.args.isEmpty() then (
+            this.err(name + "() requires at least 1 selector argument", this.span)
+            return null
+        )
+        for a in this.args do (
+            if a.label != null or a.spread then (
+                this.typeAll()
+                this.err("Positional selector arguments required in " + name, a.span)
+                return null
+            )
+        )
+        def isFixed = dims.shapeIsFixedRank(shape)
+        def isCounted = not isFixed or this.args.size() == shape.items.size()
+        def out = list of dims.ShapeItem ()
+        var kept = 0
+        var hasUnknown = false
+        for i in 0..<this.args.size() do (
+            def v = this.args.get(i).value
+            if isWildcard(v, this.scope) then (
+                this.host.recordExprType(v.span, m.T_NULL)
+                kept += 1
+                if isFixed and isCounted then (out.add(shape.items.get(i)))
+                continue
+            )
+            def s = this.selector(v, shape, if isCounted then (i) else (-1), true)
+            if s == null then (if isCounted then (return null) else (continue))
+            if s.kind == SelKind.UNKNOWN then (
+                hasUnknown = true
+            ) else if s.kind == SelKind.RANGE then (
+                kept += 1
+                if isFixed and isCounted then (out.add(dims.AxisItem(labelAt(shape, i), s.dim)))
+            ) else if isCounted then (
+                this.checkIndex(owner, shape, i, v)
+            )
+        )
+        if not isCounted then (
+            def hint = if owner != "Tensor" and shape.items.size() == 1 and this.args.size() == 2 then (" (write a range: ." + name + "(start..<end))") else ("")
+            this.err(owner + " rank mismatch: ." + name + "() expects " + string(shape.items.size()) + " selector(s) for " + dims.formatShape(shape) + ", got " + string(this.args.size()) + hint, this.span)
+            return null
+        )
+        if hasUnknown then (return null)
+        if kept == 0 then (
+            def kind = if owner == "Tensor" then (owner) else ("Slice")
+            this.err(kind + " rank mismatch: all-index ." + name + "() reduces all axes to a scalar; use .at(...) instead", this.span)
+            return null
+        )
+        if isFixed then (dims.TensorShape(freeze(out))) else (dims.DYN_RANK_SHAPE)
+    )
+
+    def sameShapes = fn mut shared (a: dims.TensorShape, b: dims.TensorShape): bool -> (
+        if not dims.shapeIsFixedRank(a) or not dims.shapeIsFixedRank(b) then (return true)
+        if a.items.size() != b.items.size() then (
+            this.err(
+                "Slice rank mismatch: expected rank " + string(a.items.size()) + " " + dims.formatShape(a) + ", got rank " + string(b.items.size()) + " " + dims.formatShape(b),
+                this.span
+            )
+            return false
+        )
+        for i in 0..<a.items.size() do (
+            if not this.sameDim(dimAt(a, i), dimAt(b, i)) then (
+                this.err("Slice shape mismatch: axis " + string(i) + " has " + dims.formatDim(dimAt(a, i)) + " vs " + dims.formatDim(dimAt(b, i)), this.span)
+                return false
+            )
+        )
+        true
+    )
+
+    def sameDim = fn mut shared (a: dims.DimExpr, b: dims.DimExpr): bool -> (
+        a is dims.DimDyn or b is dims.DimDyn or dims.areEquivalent(a, b, this.constraints())
+    )
+
+    # --- Factories ---
+
+    def noDefault = fn mut shared (arr: m.TGeneric): shared m.TType -> (
+        def elem = arr.args.get(0)
+        def why = if elem is m.TPrim and elem.bounds != null then ("does not include 0") else ("has non-null elements")
+        this.err("No default element: " + m.formatType(arr) + " " + why, this.span)
+    )
+
+    # `(array of (T, d0, ...))(...)`.
+    def makeShaped = fn mut shared io (made: m.TGeneric): shared m.TType -> (
+        def elem = made.args.get(0)
+        def shape = m.seqShape(made)
+        if fac.hasTypeVar(elem) then (
+            this.typeAll()
+            return this.err("Generic array creation: " + m.formatType(made), this.span)
+        )
+        if not dims.shapeIsFixedRank(shape) or dims.shapeHasDyn(shape) then (return this.makeSized(elem, made.argCaps, shape))
+        if this.args.isEmpty() then (return if fac.hasDefault(elem) then (made) else (this.noDefault(made)))
+        if this.args.size() == 1 then (
+            def a = this.args.get(0)
+            if a.label == "init" then (
+                this.check(a.value, elem)
+                return made
+            )
+            if a.label == null and not a.spread then (
+                def want = indexFn(shape.items.size(), elem)
+                def got = this.host.checkExpr(a.value, this.scope, want)
+                if m.isUnknown(got) then (return made)
+                if got is m.TFn then (
+                    this.fits(a.value, got, want)
+                    return made
+                )
+            )
+        ) else (
+            this.typeAll()
+        )
+        def rank = string(shape.items.size())
+        this.err("Static-shaped " + m.formatType(made) + " constructor accepts (), (init: v), or a " + rank + "-index callback", this.span)
+    )
+
+    # `(array of T)(d0, d1, ..., init: v)`, `array(d0, d1, fn (i, j) -> ...)`; `declared` is a shape with dynamic axes.
+    def makeSized = fn mut shared io (elemT: shared m.TType?, caps: shared list of string, declared: dims.TensorShape?): shared m.TType -> (
+        if this.args.isEmpty() then (return this.err("Missing parameter: size", this.span))
+        def last = this.args.get(this.args.size() - 1)
+        def hasInit = last.label == "init"
+        var isIndexed = false
+        if not hasInit and this.args.size() >= 2 and last.label == null then (
+            if se.unwrapSingleBlock(last.value) is ast.FnExpr then (
+                isIndexed = true
+            ) else (
+                def probe = this.host.checkExpr(last.value, this.scope, null)
+                isIndexed = not m.isIntegral(probe) and not m.isUnknown(probe)
+            )
+        )
+        def count = if hasInit or isIndexed then (this.args.size() - 1) else (this.args.size())
+        if count == 0 then (
+            this.typeAll()
+            return this.err("Missing parameter: size", this.span)
+        )
+        if declared != null and dims.shapeIsFixedRank(declared) and count != declared.items.size() then (
+            this.typeAll()
+            return this.err(
+                "Array rank mismatch: expected " + string(declared.items.size()) + " dimension argument(s) for " + dims.formatShape(declared) + ", got " + string(count),
+                this.span
+            )
+        )
+        def items = list of dims.ShapeItem ()
+        for i in 0..<count do (
+            def a = this.args.get(i)
+            if a.label != null or a.spread then (
+                this.typeAll()
+                return this.err(if a.label != null then ("No such parameter: " + a.label) else ("Spread not allowed in array dimensions"), a.span)
+            )
+            this.check(a.value, m.T_INT)
+            var dim = this.dimOf(a.value) otherwise dims.DIM_DYN
+            var label: string? = null
+            if declared != null and dims.shapeIsFixedRank(declared) then (
+                def want = dimAt(declared, i)
+                label = labelAt(declared, i)
+                if not this.sameDim(dim, want) then (
+                    return this.err("Array shape mismatch: axis " + string(i) + " expected " + dims.formatDim(want) + ", got " + dims.formatDim(dim), a.value.span)
+                )
+                if not (want is dims.DimDyn) then (dim = want)
+            )
+            items.add(dims.AxisItem(label, dim))
+        )
+        def shape = dims.TensorShape(freeze(items))
+        var elem: shared m.TType? = elemT
+        if hasInit then (
+            def got = this.host.checkExpr(last.value, this.scope, elemT)
+            if elemT == null then (elem = unrefined(got)) else (this.fits(last.value, got, elemT))
+        ) else if isIndexed then (
+            def got = this.host.checkExpr(last.value, this.scope, indexFn(count, elemT otherwise m.T_UNKNOWN))
+            if m.isUnknown(got) then (return if elemT == null then (m.T_UNKNOWN) else (m.makeSeq("array", elemT, shape, caps)))
+            if not (got is m.TFn) then (return this.err("Expected index initializer function, got " + m.formatType(got), last.value.span))
+            if elemT == null then (elem = unrefined(got.ret))
+            this.fits(last.value, got, indexFn(count, elem otherwise m.T_UNKNOWN))
+        ) else if elemT != null and not fac.hasDefault(elemT) then (
+            return this.noDefault(m.makeSeq("array", elemT, shape, caps))
+        )
+        if elem == null then (return this.err("Missing type: cannot infer type arguments for array", this.span))
+        def made = m.makeSeq("array", elem, shape, caps)
+        if fac.hasTypeVar(elem) then (return this.err("Generic array creation: " + m.formatType(made), this.span))
+        made
+    )
+
+    # `(array of (T, d0, ...)).of(...)`.
+    def makeOf = fn mut shared io (made: m.TGeneric): shared m.TType -> (
+        def elem = made.args.get(0)
+        def shape = m.seqShape(made)
+        if fac.hasTypeVar(elem) then (
+            this.typeAll()
+            return this.err("Generic array creation: " + m.formatType(made), this.span)
+        )
+        for a in this.args do (
+            if a.label != null or a.spread then (
+                this.typeAll()
+                return this.err(if a.label != null then ("No such parameter: " + a.label) else ("Spread not allowed in shaped array.of"), a.span)
+            )
+            this.check(a.value, elem)
+        )
+        def count = elementCount(shape)
+        if count == null then (return this.err("Array shape mismatch: shaped .of(...) requires static axis extents, got " + dims.formatShape(shape), this.span))
+        if count != long(this.args.size()) then (
+            return this.err("Array shape mismatch: shape " + dims.formatShape(shape) + " requires " + string(count) + " elements, got " + string(this.args.size()), this.span)
+        )
+        made
+    )
+
+    # `array.rows(r0, r1, ...)`.
+    def makeRows = fn mut shared io (elemT: shared m.TType?, caps: shared list of string, expected: shared m.TType?): shared m.TType -> (
+        if this.args.isEmpty() then (return this.err("array.rows requires at least one row argument", this.span))
+        def exp = if expected != null then (m.stripNullable(expected)) else (null)
+        def hint = elemT otherwise (if exp is m.TGeneric and exp.base == "array" and exp.args.size() == 1 then (exp.args.get(0)) else (null))
+        def rowHint: shared m.TType? = if hint != null then (m.makeUnion(list(m.TGeneric("array", list(hint)), m.TGeneric("slice", list(hint))))) else (null)
+        var elem: shared m.TType? = elemT
+        var inner: dims.TensorShape? = null
+        for a in this.args do (
+            if a.label != null or a.spread then (
+                this.typeAll()
+                return this.err("Positional row arguments required in array.rows", a.span)
+            )
+            def row = this.host.checkExpr(a.value, this.scope, rowHint)
+            if m.isUnknown(row) then (return m.T_UNKNOWN)
+            if not (row is m.TGeneric) or not m.isSeq(row) then (
+                return this.err("array.rows arguments must be array or slice rows, got " + m.formatType(row), a.value.span)
+            )
+            def got = row.args.get(0)
+            if elemT != null then (
+                this.fits(a.value, got, elemT)
+            ) else (
+                elem = if elem == null then (unrefined(got)) else (sub.lub(elem, unrefined(got), this.hier()))
+            )
+            def rowShape = m.seqShape(row)
+            if inner != null and disjoint(inner, rowShape) then (
+                return this.err("Array shape mismatch: ragged row shapes " + dims.formatShape(inner) + " and " + dims.formatShape(rowShape) + " in array.rows", a.value.span)
+            )
+            inner = if inner == null then (rowShape) else (dims.joinShapes(inner, rowShape, this.constraints()))
+        )
+        def el = elem otherwise (return m.T_UNKNOWN)
+        if fac.hasTypeVar(el) then (return this.err("Generic array creation: array of " + m.formatType(el), this.span))
+        def items = list of dims.ShapeItem (dims.AxisItem(null, dims.DimConst(long(this.args.size()))))
+        if inner != null then (for it in inner.items do (items.add(it)))
+        m.makeSeq("array", el, dims.TensorShape(freeze(items)), caps)
+    )
+)
+
+def unrefined = fn (t: shared m.TType): shared m.TType -> (if t is m.TPrim then (m.TPrim(t.name)) else (t))
+
+def indexFn = fn (rank: int, ret: shared m.TType): m.TFn -> (
+    def ps = list of m.TFnParam ()
+    for i in 0..<rank do (ps.add(m.TFnParam("i" + string(i), m.T_INT)))
+    m.TFn(list(), freeze(ps), -1, ret)
+)

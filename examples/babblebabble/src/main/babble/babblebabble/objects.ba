@@ -4,9 +4,11 @@
 
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
+def dims = import("babble/types/dims.ba")
 def vals = import("values.ba")
 def envMod = import("env.ba")
 def ops = import("operators.ba")
+def nv = import("nd_view.ba")
 def cols = import("collections.ba")
 
 def Val = vals.Val
@@ -59,6 +61,46 @@ export def resolveNamedType = fn io (name: string, env: Env): shared Val? -> (
         i += 1
     )
     cur
+)
+
+# The extents that the arguments of a shaped type give: -1 for one that is open, -2 for any number of axes.
+export def resolveDims = fn io (args: shared list of ast.TypeAst, env: Env): shared list of int -> (
+    def self = env.resolveThis()
+    def inst: shared vals.InstanceVal? = if self is vals.InstanceVal then (self) else (null)
+    def out = list of int ()
+    for a in args do (
+        if a is ast.DimArgTypeAst then (
+            out.add(evalDimExprAst(a.dim, inst, env))
+        ) else if a is ast.SimpleTypeAst then (
+            def parts = dims.splitPath(a.name)
+            def fields = list of string ()
+            for i in 1..<parts.size() do (fields.add(parts.at(i)))
+            out.add(if a.isSpread then (-2) else (evalDimExprAst(ast.DimPathAst(parts.at(0), freeze(fields)), inst, env)))
+        ) else (
+            out.add(-1)
+        )
+    )
+    freeze(out)
+)
+
+# The constructor that `array of (T, d0, ...)` names.
+export def makeShapedCtor = fn io (args: shared list of ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
+    def c = makeArrayCtor(args.get(0), env)
+    if args.size() == 1 then (return c)
+    vals.ArrayCtorVal(c.elemType, c.elemTag, c.elemTypeVal, c.nestedDims, c.elemNullable, false, resolveDims(freeze(args.slice(1, args.size())), env))
+)
+
+# Whether the elements and the extents of `v` are those that `array of (...)` or `slice of (...)` asks for.
+def fitsSeq = fn io (v: shared Val, t: shared ast.SimpleTypeAst, env: Env): bool -> (
+    def w = nv.viewOf(v) otherwise (return false)
+    if t.typeArgs.isEmpty() then (return true)
+    def expected = makeShapedCtor(t.typeArgs, env)
+    if not nv.fitsDims(w.dims, expected.dims otherwise list of int (-1)) then (return false)
+    def arr = w.arr
+    if expected.elemTag == "any" then (return true)
+    if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (return true)
+    if arr.elemTag == "any" and vals.arrayItems(arr).isEmpty() then (return true)
+    arr.elemTag == expected.elemTag and arr.nestedDims == expected.nestedDims
 )
 
 export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.ArrayCtorVal -> (
@@ -134,15 +176,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             #@ keep-sorted:on
             case "any" then (return true)
             case "array" then (
-                if not (v is vals.ArrayVal) then (return false)
-                if t.typeArgs.isEmpty() then (return true)
-                def expected = makeArrayCtor(t.typeArgs.get(0), env)
-                if expected.elemTag == "any" then (return true)
-                if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (
-                    return true
-                )
-                if v.elemTag == "any" and vals.arrayItems(v).isEmpty() then (return true)
-                return v.elemTag == expected.elemTag and v.nestedDims == expected.nestedDims
+                return v is vals.ArrayVal and fitsSeq(v, t, env)
             )
             case "bfloat16" then (return v is vals.BFloat16Val)
             case "bool" then (return v is vals.BoolVal)
@@ -177,16 +211,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "set" then (return v is vals.SetVal or (v is vals.InstanceVal and v.cls.openBases.contains("set")))
             case "short" then (return v is vals.ShortVal)
             case "slice" then (
-                if not (v is vals.SliceVal) then (return false)
-                if t.typeArgs.isEmpty() then (return true)
-                def b = v.backing
-                def expected = makeArrayCtor(t.typeArgs.get(0), env)
-                if expected.elemTag == "any" then (return true)
-                if expected.elemTypeVal == null and not isKnownBuiltinTypeName(expected.elemTag) then (
-                    return true
-                )
-                if b.elemTag == "any" and vals.arrayItems(b).isEmpty() then (return true)
-                return b.elemTag == expected.elemTag and b.nestedDims == expected.nestedDims
+                return v is vals.SliceVal and fitsSeq(v, t, env)
             )
             case "sortedmap" then (return (v is vals.MapVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedmap")))
             case "sortedset" then (return (v is vals.SetVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedset")))
@@ -341,6 +366,12 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
         if t.name == "flagset" and t.typeArgs.size() == 1 then (
             s = "flagset of " + typeDisplayName(t.typeArgs.get(0))
         )
+        if (t.name == "array" or t.name == "slice") and t.typeArgs.size() > 1 then (
+            var shown = ""
+            for a in t.typeArgs do (shown += (if shown == "" then ("") else (", ")) + typeDisplayName(a))
+            s += " of (" + shown + ")"
+        )
+        if t.isSpread then (s += "...")
         def bounds = t.bounds
         if bounds != null then (s = formatScalarBounds(t.name, bounds))
         if t.nullMod == ast.NullMod.NULLABLE then (s = s + "?")
@@ -370,6 +401,7 @@ export def typeDisplayName = fn (t: ast.TypeAst): string -> (
         )
         return s
     )
+    if t is ast.DimArgTypeAst then (return t.rawText)
     if t is ast.FnTypeAst then (return "fn")
     "type"
 )
@@ -669,8 +701,15 @@ export def maybeWidenAnnotated = fn io (v: shared Val, t: shared ast.TypeAst, en
     widenAnnotatedInner(v, t, env)
 )
 
+def namesTensor = fn (t: ast.TypeAst): bool -> (
+    if t is ast.QualTypeAst then (return namesTensor(t.inner))
+    t is ast.SimpleTypeAst and t.name == "tensor"
+)
+
 export def maybeWrapAdaptedFn = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): shared Val -> (
     if not isCallableVal(v) then (
+        # An array shows its memory as a tensor here, and this interpreter has no tensors.
+        if (v is vals.ArrayVal or v is vals.SliceVal) and namesTensor(t) then (vals.runtimeError("Unknown core collection: tensor"))
         return v
     )
     if t is ast.QualTypeAst then (return maybeWrapAdaptedFn(v, t.inner, env))
@@ -705,7 +744,7 @@ export def resolveArrayCtorForType = fn io (t: shared ast.TypeAst, env: Env): va
     )
     if t is ast.SimpleTypeAst then (
         if t.name == "array" and not t.typeArgs.isEmpty() then (
-            return makeArrayCtor(t.typeArgs.get(0), env)
+            return makeShapedCtor(t.typeArgs, env)
         )
         if ast.simpleBuiltinKind(t) == ast.BuiltinKind.USER then (
             def resolved = resolveNamedType(t.name, env)

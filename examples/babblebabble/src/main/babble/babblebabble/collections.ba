@@ -8,6 +8,8 @@ def ops = import("operators.ba")
 def rs = import("ranges_strings.ba")
 def bbin = import("byte_binary.ba")
 def sliceOps = import("slice_ops.ba")
+def nd = import("nd_ops.ba")
+def nv = import("nd_view.ba")
 def fsOps = import("flagset_ops.ba")
 
 def Val = vals.Val
@@ -192,12 +194,32 @@ def inferTagFromItems = fn (items: list of Val): string -> (
     tag
 )
 
-def newCtorArray = fn io (ctor: shared vals.ArrayCtorVal, items: mut shared list of Val): shared Val -> (
+def newCtorArray = fn io (ctor: shared vals.ArrayCtorVal, items: mut shared list of Val, dims: shared list? of int = null): shared Val -> (
     if ctor.infersElem then (
         def tag = inferTagFromItems(items)
-        return vals.newArrayVal(tag, null, 0, items, tag == "any")
+        return vals.newArrayVal(tag, null, 0, items, tag == "any", dims)
     )
-    vals.newArrayVal(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable)
+    vals.newArrayVal(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, items, ctor.elemNullable, dims)
+)
+
+# An array whose extents come from the leading arguments, or from the type when there are none. What follows them is a
+# value for all elements, or a function that gives each one.
+def newShapedArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared list of Val, count: int, isInit: bool, hook: shared CallHook): shared Val -> (
+    def coerce = fn (v: shared Val): shared Val -> (coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, v))
+    def given = list of int ()
+    for i in 0..<count do (given.add(ops.asInt(args.get(i))))
+    def dims = if count == 0 and ctor.dims != null then (ctor.dims) else (freeze(given))
+    def last = if count < args.size() then (args.get(count)) else (null)
+    def same = if last != null and isInit then (
+        coerce(last)
+    ) else if ctor.nestedDims > 0 or ctor.elemNullable then (
+        vals.NULL_VAL
+    ) else (
+        defaultArrayElem(ctor.elemTag)
+    )
+    def items = list of Val ()
+    nd.fillDims(dims, same, if isInit then (null) else (last), coerce, hook, items)
+    newCtorArray(ctor, items, dims)
 )
 
 export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
@@ -211,6 +233,10 @@ export def createArray = fn io (ctor: shared vals.ArrayCtorVal, args: shared lis
         )
         return newCtorArray(ctor, items)
     )
+    def last = args.size() - 1
+    def isInit = last >= 0 and last < names.size() and names.get(last) == "init"
+    def count = if last >= 0 and (isInit or not ops.isNumber(args.get(last))) then (last) else (args.size())
+    if ctor.dims != null or count >= 2 then (return newShapedArray(ctor, args, count, isInit, hook))
     if args.size() == 2 then (
         def size = ops.asInt(args.get(0))
         if size < 0 then (vals.runtimeError("java.lang.NegativeArraySizeException: " + string(size)))
@@ -259,8 +285,9 @@ export def evalArrayCtorMethod = fn io (ctor: shared vals.ArrayCtorVal, name: st
         for a in args do (
             items.add(coerceArrayElem(ctor.elemTag, ctor.elemTypeVal, ctor.nestedDims, ctor.elemNullable, a))
         )
-        return newCtorArray(ctor, items)
+        return newCtorArray(ctor, items, if ctor.dims != null then (nd.closedDims(ctor.dims, items.size())) else (null))
     )
+    if name == "rows" then (return nd.stackRows(args))
     if name == "from" then (
         if args.size() != 1 then (vals.runtimeError("array.from() takes 1 argument"))
         def src = args.get(0)
@@ -276,6 +303,8 @@ export def evalArrayCtorMethod = fn io (ctor: shared vals.ArrayCtorVal, name: st
 )
 
 export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def res = nd.tryMethod(arr, name, args, coerceArrayElem, hook)
+    if res != null then (return res)
     match name
         #@ keep-sorted:on
         case "copyOf" or "clone" then (
@@ -397,6 +426,8 @@ export def evalArrayMethod = fn io (arr: shared vals.ArrayVal, name: string, arg
 )
 
 export def evalSliceMethod = fn io (sl: shared vals.SliceVal, name: string, args: shared list of Val, names: list of string?, hook: shared CallHook): shared Val -> (
+    def res = nd.tryMethod(sl, name, args, coerceArrayElem, hook)
+    if res != null then (return res)
     sliceOps.evalSliceMethod(sl, name, args, names, coerceArrayElem, hook)
 )
 
@@ -1514,7 +1545,8 @@ export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared
         return ops.isTruthy(evalSetMethod(container, "contains", list(elem), hook))
     )
     if container is vals.ArrayVal then (
-        for item in vals.arrayItems(container) do (
+        def parts = if container.dims != null then (nv.crossSections(container)) else (vals.arrayItems(container))
+        for item in parts do (
             if ops.valEqual(item, elem, hook) then (return true)
         )
         return false

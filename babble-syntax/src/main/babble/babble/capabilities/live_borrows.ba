@@ -1,0 +1,148 @@
+# What still borrows a value when the program moves, freezes or changes it: names, operands, and the tensors that show
+# the elements of an array without a copy (BIP053 §4.5, BIP108-D2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ah = import("babble/capabilities/alias_heap.ba")
+def bl = import("babble/capabilities/borrow_liveness.ba")
+def cs = import("babble/capabilities/cap_scope.ba")
+def ch = import("babble/capabilities/cap_hints.ba")
+def own = import("babble/capabilities/ownership.ba")
+
+# Why `name` cannot be moved or frozen, or null when nothing that is used later refers to it.
+export def conflictOf = fn (
+    heap: ah.AliasHeap,
+    target: ah.ValueRef,
+    name: string,
+    liveAfter: set of string,
+    inFlight: list of ah.ValueRef,
+    scope: mut shared cs.CapScope
+): string? -> (
+    if ah.isEmptyRef(target) then (return null)
+    def refs = map of (string, ah.ValueRef) ()
+    def caps = map of (string, cm.Capability) ()
+    for ent in scope.snapshotAll().entrySet() do (
+        def e = ent.getValue()
+        if not e.moved and not ah.isEmptyRef(e.ref) then (refs.put(ent.getKey(), e.ref))
+        def cap = e.cap
+        if cap != null then (caps.put(ent.getKey(), cap))
+    )
+    def conflict = bl.checkNotBorrowed(heap, target, name, liveAfter, freeze(refs), freeze(caps), inFlight)
+    if conflict == null then (null) else (conflict.conflictingBinding otherwise "an in-flight expression operand")
+)
+
+export def isTensor = fn (t: shared m.TType): bool -> (
+    def core = m.stripNullable(t)
+    core is m.TGeneric and core.base == "tensor"
+)
+
+# The methods of a tensor whose result may show the elements of the same tensor.
+def isTensorView = fn (name: string): bool -> (
+    match name
+        case "slice" or "sliceAxis" or "select" or "reshape" or "transpose" or "permute" or "squeeze" or "unsqueeze" or "broadcast" or "flatten" or "expand" or "withDims" or "asSlice" then (
+            true
+        )
+        else (false)
+)
+
+# The array whose elements the tensor that `value` gives shows, or an empty reference when it has its own.
+export def loanOf = fn (value: ast.Expr, scope: mut shared cs.CapScope, types: map of (string, m.TType), depth: int = 0): ah.ValueRef -> (
+    if depth > 64 then (return ah.EMPTY_REF)
+    match value
+        case is ast.IdentExpr then (
+            def ent = scope.lookupNonMember(value.name)
+            def t = if ent == null then (m.T_UNKNOWN) else (m.stripNullable(ent.ty))
+            def isLent = isTensor(t) or (m.isSeq(t) and not isFrozen(ent?.cap))
+            if ent == null or ent.moved or not isLent then (ah.EMPTY_REF) else (ah.ValueRef(ent.ref.nodes, null, false))
+        )
+        case is ast.NonNullExpr then (loanOf(value.target, scope, types, depth + 1))
+        case is ast.AsExpr then (loanOf(value.expr, scope, types, depth + 1))
+        case is ast.BlockExpr then (
+            if value.exprs.isEmpty() then (return ah.EMPTY_REF)
+            def tail = value.exprs.get(value.exprs.size() - 1)
+            if tail is ast.IdentExpr then (
+                for st in value.exprs do (
+                    if st is ast.DefExpr and st.name == tail.name and st.value != null then (return loanOf(st.value, scope, types, depth + 1))
+                )
+            )
+            loanOf(tail, scope, types, depth + 1)
+        )
+        case is ast.IfExpr then (
+            def other = value.elseBranch
+            def yes = loanOf(value.thenBlock, scope, types, depth + 1)
+            if other == null then (yes) else (joined(yes, loanOf(other, scope, types, depth + 1)))
+        )
+        case is ast.NullCoalesceExpr then (joined(loanOf(value.left, scope, types, depth + 1), loanOf(value.right, scope, types, depth + 1)))
+        case is ast.MatchExpr then (
+            var out = ah.EMPTY_REF
+            for c in value.cases do (out = joined(out, loanOf(c.body, scope, types, depth + 1)))
+            def other = value.elseClause
+            if other == null then (out) else (joined(out, loanOf(other.body, scope, types, depth + 1)))
+        )
+        case is ast.CallExpr then (
+            def callee = ch.unwrapTransparent(if value.callee is ast.TypeApplyExpr then (value.callee.target) else (value.callee))
+            if callee is ast.MemberExpr then (
+                def t = m.stripNullable(types.get(string(callee.target.span.start) + ":" + string(callee.target.span.end)) otherwise m.T_UNKNOWN)
+                def isView = if isTensor(t) then (isTensorView(callee.member)) else (m.isSeq(t) and ch.isArrayView(callee.member))
+                return if isView then (loanOf(callee.target, scope, types, depth + 1)) else (ah.EMPTY_REF)
+            )
+            if not (callee is ast.IdentExpr) then (return ah.EMPTY_REF)
+            def made = scope.lookupNonMember(callee.name)?.initExpr
+            var out = ah.EMPTY_REF
+            if made is ast.FnExpr then (
+                def handed = handedBack(made)
+                for i in 0..<value.args.size() do (
+                    def a = value.args.get(i)
+                    def name = a.label otherwise (if i < made.params.size() then (made.params.get(i).name) else (""))
+                    if handed.contains(name) then (out = joined(out, loanOf(a.value, scope, types, depth + 1)))
+                )
+            )
+            out
+        )
+        else (ah.EMPTY_REF)
+)
+
+def isFrozen = fn (cap: cm.Capability?): bool -> (cap != null and cm.isConst(cap) and not cm.isBorrowed(cap))
+
+def joined = fn (a: ah.ValueRef, b: ah.ValueRef): ah.ValueRef -> (
+    if ah.isEmptyRef(a) then (b) else if ah.isEmptyRef(b) then (a) else (ah.joinRefs(a, b))
+)
+
+# The parameters that the function may hand back, themselves or through a view.
+def handedBack = fn (f: ast.FnExpr): set of string -> (
+    def out = set of string ()
+    for tail in own.tailsOf(f.body) do (
+        var at = ch.unwrapTransparent(tail)
+        while at is ast.CallExpr do (
+            def callee = ch.unwrapTransparent(if at.callee is ast.TypeApplyExpr then (at.callee.target) else (at.callee))
+            if not (callee is ast.MemberExpr) or not (isTensorView(callee.member) or ch.isArrayView(callee.member)) then (break)
+            at = ch.unwrapTransparent(callee.target)
+        )
+        if at is ast.IdentExpr then (out.add(at.name))
+    )
+    out
+)
+
+# What the program would change under a tensor that it still uses, as a message, or null.
+export def loanConflict = fn (
+    heap: ah.AliasHeap,
+    target: ah.ValueRef,
+    reason: string,
+    liveAfter: set of string,
+    lentInFlight: list of ah.ValueRef,
+    scope: mut shared cs.CapScope
+): string? -> (
+    if ah.isEmptyRef(target) then (return null)
+    for name in liveAfter do (
+        def ent = scope.lookup(name)
+        if ent != null and not ent.moved and isTensor(ent.ty) and bl.overlaps(heap, ent.ref, target) then (
+            return "Cannot mutate buffer (" + reason + ") while borrowed as immutable tensor '" + name + "'"
+        )
+    )
+    for ref in lentInFlight do (
+        if bl.overlaps(heap, ref, target) then (return "Cannot mutate buffer (" + reason + ") while borrowed by an in-flight tensor operand")
+    )
+    null
+)

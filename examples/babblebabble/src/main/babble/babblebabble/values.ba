@@ -412,7 +412,9 @@ export def ArrayCtorVal = class (
     def nestedDims: int,
     def elemNullable: bool,
     # The bare `array` constructor, which takes its element type from its arguments.
-    def infersElem: bool = false
+    def infersElem: bool = false,
+    # The extents that the type gives, -1 for `dyn` and -2 for `dyn...`, or null when it gives none.
+    def dims: shared list? of int = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_ARRAY_CTOR)
 )
@@ -671,13 +673,15 @@ export def ArrayVal = class (
     def elemTag: string,
     def elemTypeVal: Val?,
     def nestedDims: int,
-    def elemNullable: bool
+    def elemNullable: bool,
+    # The extents of an array with several axes, whose elements are stored the last axis first.
+    def dims: shared list? of int = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_ARRAY)
 )
 
-export def newArrayVal = fn io (elemTag: string, elemTypeVal: shared Val?, nestedDims: int, items: mut shared list of Val, elemNullable: bool = false): shared ArrayVal -> (
-    ArrayVal(allocValList(items), elemTag, elemTypeVal, nestedDims, elemNullable)
+export def newArrayVal = fn io (elemTag: string, elemTypeVal: shared Val?, nestedDims: int, items: mut shared list of Val, elemNullable: bool = false, dims: shared list? of int = null): shared ArrayVal -> (
+    ArrayVal(allocValList(items), elemTag, elemTypeVal, nestedDims, elemNullable, if dims != null and dims.size() > 1 then (dims) else (null))
 )
 
 export def arrayItems = fn io (arr: ArrayVal): mut shared list of Val -> (
@@ -687,7 +691,12 @@ export def arrayItems = fn io (arr: ArrayVal): mut shared list of Val -> (
 export def SliceVal = class (
     def backing: ArrayVal,
     def offset: int,
-    def length: int
+    # The number of elements, of all axes.
+    def length: int,
+    def stride: int = 1,
+    # Only for a slice with several axes, which then has no single `stride`.
+    def dims: shared list? of int = null,
+    def strides: shared list? of int = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SLICE)
 )
