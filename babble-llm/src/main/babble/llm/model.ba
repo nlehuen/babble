@@ -370,12 +370,22 @@ def buildTrigTables = fn (
     tuple(freeze(cosArr), freeze(sinArr))
 )
 
+# CPU RoPE angles of a prompt batch: one row per token, one column per pair of head components.
+def BatchTrig = record (
+    rows: dim,
+    half: dim,
+    globalCos: shared array of (float, rows, half),
+    globalSin: shared array of (float, rows, half),
+    localCos: shared array of (float, rows, half),
+    localSin: shared array of (float, rows, half),
+)
+
 def buildBatchTrigTables = fn (
     startPos: int,
-    batch: int,
+    batch: dim,
+    half: dim,
     invFreq: array of double
-): tuple of (shared array of (float, dyn, dyn), shared array of (float, dyn, dyn)) -> (
-    def half = invFreq.size()
+): tuple of (shared array of (float, batch, half), shared array of (float, batch, half)) -> (
     def cosArr = array of float (batch, half)
     def sinArr = array of float (batch, half)
     for m in 0..<batch do (
@@ -387,6 +397,17 @@ def buildBatchTrigTables = fn (
         )
     )
     tuple(freeze(cosArr), freeze(sinArr))
+)
+
+# Builds the RoPE rows for `[startPos..<startPos + rows)`.
+def batchTrigFor = fn (model: TransformerModel, startPos: int, rows: dim): BatchTrig of (rows = rows) -> (
+    def cfg = model.config
+    def half: dim = model.globalInvFreq.size()
+    def (gCos, gSin) = buildBatchTrigTables(startPos, rows, half, model.globalInvFreq)
+    def (lCos, lSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(gCos, gSin)
+    ) else (buildBatchTrigTables(startPos, rows, half, model.localInvFreq))
+    BatchTrig(rows, half, gCos, gSin, lCos, lSin)
 )
 
 def runForwardLayer = fn (
@@ -452,7 +473,7 @@ def runForwardLayer = fn (
 
     def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
     def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
-    def cache = kvCaches.at(l)
+    def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
 
     # Copy + optional QK-norm + RoPE directly into head-major paged KV cache and qRot
     for kh in 0..<nKv do (
@@ -818,10 +839,7 @@ def runPrefillLayer of (B: dim) = fn (
     xMatIn: tensor of (float, model.config.hiddenDim, B),
     xNormIn: tensor of (float, model.config.hiddenDim, B),
     startPos: int,
-    globalCos: shared array of (float, dyn, dyn),
-    globalSin: shared array of (float, dyn, dyn),
-    localCos: shared array of (float, dyn, dyn),
-    localSin: shared array of (float, dyn, dyn),
+    trig: BatchTrig of (rows = B),
     kvCaches: mut list of (mut kv.LayerKvCache),
     lora: lt.LoraAdapter? of (
         hiddenDim = model.config.hiddenDim,
@@ -874,14 +892,14 @@ def runPrefillLayer of (B: dim) = fn (
     def kRef = if lp != null then (lt.applyLora2D(kBaseP, xNormIn, lp.wk, lScale)) else (kBaseP)
     def vRef = if lp != null then (lt.applyLora2D(vBaseP, xNormIn, lp.wv, lScale)) else (vBaseP)
 
-    def cosArr = if lw.isGlobal then (globalCos) else (localCos)
-    def sinArr = if lw.isGlobal then (globalSin) else (localSin)
+    def cosArr = if lw.isGlobal then (trig.globalCos) else (trig.localCos)
+    def sinArr = if lw.isGlobal then (trig.globalSin) else (trig.localSin)
     def qNormOpt = lw.qNorm
     def kNormOpt = lw.kNorm
     def interleaved = cfg.interleavedRope
 
     # Parallel RoPE across tokens for Q, and for K/V when batch work justifies a barrier
-    par.forEachSliceMut(qAll, fn threadsafe (m, heads: mut slice of (float, dyn, dyn)) -> (
+    par.forEachSliceMut(qAll, fn threadsafe (m, heads: mut slice of (float, nHeads, hDim)) -> (
         for h in 0..<nHeads do (
             def qHead = heads.sliceMut(h, _)
             for d in 0..<hDim do (qHead.at(d) = qRef.get(h * hDim + d, m))
@@ -890,7 +908,7 @@ def runPrefillLayer of (B: dim) = fn (
         )
     ))
     def kvThreads = if kAll.size() >= 32768 then (0) else (1)
-    par.forEachSliceMut(kAll, vAll, fn threadsafe (m, keys: mut slice of (float, dyn, dyn), values: mut slice of (float, dyn, dyn)) -> (
+    par.forEachSliceMut(kAll, vAll, fn threadsafe (m, keys: mut slice of (float, nKv, hDim), values: mut slice of (float, nKv, hDim)) -> (
         for kh in 0..<nKv do (
             def kHead = keys.sliceMut(kh, _)
             def vHead = values.sliceMut(kh, _)
@@ -904,7 +922,7 @@ def runPrefillLayer of (B: dim) = fn (
     ), threads: kvThreads)
 
     # Copy rotated K, V into head-major paged KV cache
-    def cache = kvCaches.at(l)
+    def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
     for m in 0..<batch do (
         def pos = startPos + m
         def slot = pos % kv.KV_PAGE_SIZE
@@ -1171,19 +1189,7 @@ def runPrefillBatchCore = fn (
             gattn.buildPrefillMask(startPos, batch, localKvStart, endPos, nKv, gDim, cfg.slidingWindow)
         ) else (null)
 
-    def dummyTrig = freeze(array of float (0, 0))
-    def (globalCos, globalSin) = if anyCpu then (
-        buildBatchTrigTables(startPos, batch, model.globalInvFreq)
-    ) else (
-        tuple(dummyTrig, dummyTrig)
-    )
-    def (localCos, localSin) = if anyCpu then (
-        if cfg.localRopeTheta == cfg.globalRopeTheta then (
-            tuple(globalCos, globalSin)
-        ) else (buildBatchTrigTables(startPos, batch, model.localInvFreq))
-    ) else (
-        tuple(dummyTrig, dummyTrig)
-    )
+    def cpuTrig: BatchTrig? of (rows = batch) = if anyCpu then (batchTrigFor(model, startPos, batch)) else (null)
 
     def eps = cfg.rmsEps
     def addsOne = cfg.rmsAddsOne
@@ -1195,8 +1201,7 @@ def runPrefillBatchCore = fn (
             def (xNext, xNormNext) = if gpuLayers >= 0 and l >= gpuLayers then (
                 literally (
                     runPrefillLayer(
-                        model, l, xMat, xNorm, startPos, globalCos, globalSin, localCos, localSin,
-                        kvCaches, lora,
+                        model, l, xMat, xNorm, startPos, cpuTrig!, kvCaches, lora,
                     )
                 )
             ) else (

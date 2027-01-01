@@ -2315,7 +2315,7 @@ final class LlmInferTestCase {
         script.append("def math = import(\"std/math\")\n");
         script.append(
                 """
-                def runDec = fn (totalTokens: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                def runDec = fn (totalTokens: int, win: int, nHeads: int, nKv: dim, hDim: dim): string -> (
                     def groupSize: dim = (nHeads // nKv) as dim
                     def cache = mdl.LayerKvCache(nKv, hDim)
                     for pos in 0..<totalTokens do (
@@ -2400,7 +2400,7 @@ final class LlmInferTestCase {
         script.append("def math = import(\"std/math\")\n");
         script.append(
                 """
-                def runPre = fn (totalTokens: int, startPos: int, batch: int, win: int, nHeads: int, nKv: int, hDim: int): string -> (
+                def runPre = fn (totalTokens: int, startPos: int, batch: int, win: int, nHeads: int, nKv: dim, hDim: dim): string -> (
                     def groupSize: dim = (nHeads // nKv) as dim
                     def cache = mdl.LayerKvCache(nKv, hDim)
                     for pos in 0..<totalTokens do (

@@ -8,18 +8,18 @@
 def math = import("std/math")
 def gattn = import("./gpu_attn.ba")
 
-export def KV_PAGE_SIZE: int = 64
+export def KV_PAGE_SIZE: dim = 64
 
-def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of (float, dyn, dyn))) -> (
-    def out = list of (mut list of (shared array of (float, dyn, dyn))) ()
+def makePageLists = fn (nKv: int, hDim: dim): mut shared list of (mut list of (shared array of (float, KV_PAGE_SIZE, hDim))) -> (
+    def out = list of (mut list of (shared array of (float, KV_PAGE_SIZE, hDim))) ()
     for _ in 0..<nKv do (
-        out.add(list of (shared array of (float, dyn, dyn)) ())
+        out.add(list of (shared array of (float, KV_PAGE_SIZE, hDim)) ())
     )
     out
 )
 
-def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of (float, dyn, dyn)) -> (
-    def out = list of (mut array of (float, dyn, dyn)) ()
+def makeTailArrays = fn (nKv: int, hDim: dim): mut shared list of (mut array of (float, KV_PAGE_SIZE, hDim)) -> (
+    def out = list of (mut array of (float, KV_PAGE_SIZE, hDim)) ()
     for _ in 0..<nKv do (
         out.add(array of float (KV_PAGE_SIZE, hDim))
     )
@@ -127,14 +127,12 @@ export def GpuKvBuffers = class (
     )
 )
 
-export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
-    def numKvHeads: dim = nKv as dim
-    def headDim: dim = hDim as dim
+export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: int = 2048) (
     def maxSeqCap: int = if maxSeq > 0 then (maxSeq) else (2048)
-    def kPages: mut list of (mut list of (shared array of (float, dyn, dyn))) = makePageLists(nKv)
-    def vPages: mut list of (mut list of (shared array of (float, dyn, dyn))) = makePageLists(nKv)
-    def kTails: mut list of (mut array of (float, dyn, dyn)) = makeTailArrays(nKv, hDim)
-    def vTails: mut list of (mut array of (float, dyn, dyn)) = makeTailArrays(nKv, hDim)
+    def kPages: mut list of (mut list of (shared array of (float, KV_PAGE_SIZE, this.headDim))) = makePageLists(this.numKvHeads, this.headDim)
+    def vPages: mut list of (mut list of (shared array of (float, KV_PAGE_SIZE, this.headDim))) = makePageLists(this.numKvHeads, this.headDim)
+    def kTails: mut list of (mut array of (float, KV_PAGE_SIZE, this.headDim)) = makeTailArrays(this.numKvHeads, this.headDim)
+    def vTails: mut list of (mut array of (float, KV_PAGE_SIZE, this.headDim)) = makeTailArrays(this.numKvHeads, this.headDim)
     var gpu: mut GpuKvBuffers? of (numKvHeads = this.numKvHeads, headDim = this.headDim) = null
     var count: int = 0
 
@@ -154,12 +152,12 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
     )
 
     # The keys of page `p` of KV head `kh`, `[KV_PAGE_SIZE, headDim]`: a full page, or the tail that still fills up.
-    def keyPage = fn (kh: int, p: int): array of (float, dyn, dyn) -> (
+    def keyPage = fn (kh: int, p: int): array of (float, KV_PAGE_SIZE, this.headDim) -> (
         if p < this.count // KV_PAGE_SIZE then (this.kPages.at(kh).at(p)) else (this.kTails.at(kh))
     )
 
     # The values of the same page.
-    def valuePage = fn (kh: int, p: int): array of (float, dyn, dyn) -> (
+    def valuePage = fn (kh: int, p: int): array of (float, KV_PAGE_SIZE, this.headDim) -> (
         if p < this.count // KV_PAGE_SIZE then (this.vPages.at(kh).at(p)) else (this.vTails.at(kh))
     )
 
@@ -227,8 +225,8 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
 
 export def allocateKvCaches = fn (
     numLayers: int,
-    numKvHeads: int,
-    headDim: int,
+    numKvHeads: dim,
+    headDim: dim,
     maxSeq: int = 2048,
 ): mut list of (mut LayerKvCache) -> (
     def caches = list of (mut LayerKvCache) ()

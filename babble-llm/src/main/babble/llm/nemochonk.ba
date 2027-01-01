@@ -16,7 +16,7 @@ def par = import("std/parallel")
 def gguf = import("./gguf.ba")
 def mdl = import("./model.ba")
 
-def KV_PAGE_SIZE: int = 64
+def KV_PAGE_SIZE: dim = 64
 def MIN_SCORE: float = -1.0e30f
 def NORM_WEIGHT_EPS: float = 6.103515625e-5f
 def GDN_L2_EPS: float = 1.0e-6f
@@ -45,7 +45,7 @@ export def NemoChonkConfig = record (
     indexerTopK: int,
     numStreams: dim,
     numExperts: dim,
-    numExpertsUsed: int,
+    numExpertsUsed: dim,
     moeLatentSize: dim,
     expertWeightsScale: float,
     expertWeightsNorm: bool,
@@ -66,6 +66,8 @@ export def NemoChonkLayer = record (
     kDim: dim,
     vDim: dim,
     mixDim: dim,
+    convChannels: dim,
+    convKernel: dim,
     ssmHeads: dim,
     ssmBetaDim: dim,
     ffnDim: dim,
@@ -84,7 +86,7 @@ export def NemoChonkLayer = record (
     wo: shared tensor of (float, hiddenDim, mixDim),
     # GDP-only weights (null on MQA layers)
     wg: shared tensor? of (float, mixDim, hiddenDim),
-    ssmConv1d: shared array? of (float, dyn, dyn),
+    ssmConv1d: shared array? of (float, convChannels, convKernel),
     ssmAlpha: shared tensor? of (float, ssmHeads, hiddenDim),
     ssmBeta: shared tensor? of (float, ssmBetaDim, hiddenDim),
     ssmA: shared array? of float,
@@ -136,10 +138,10 @@ export def NemoChonkModel = record (
 )
 
 # Recurrent state of one GDP layer, one row per head: the `[vDim, dDim]` memory matrix, and the last `convHist` inputs of
-# each depthwise convolution channel.
-export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDim: int, dDim: int) (
-    def ssmStates: mut array of (float, dyn, dyn, dyn) = array of float (nHeads, vDim, dDim)
-    def convStates: mut array of (float, dyn, dyn, dyn) = array of float (nHeads, channels // nHeads, convHist)
+# each of its `headChannels` depthwise convolution channels.
+export def GdpLayerState = class (def nHeads: dim, def headChannels: dim, def convHist: dim, def vDim: dim, def dDim: dim) (
+    def ssmStates: mut array of (float, this.nHeads, this.vDim, this.dDim) = array of float (this.nHeads, this.vDim, this.dDim)
+    def convStates: mut array of (float, this.nHeads, this.headChannels, this.convHist) = array of float (this.nHeads, this.headChannels, this.convHist)
 
     def reset = fn mut (): void -> (
         this.ssmStates.fill(0.0f)
@@ -147,9 +149,9 @@ export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDi
     )
 )
 
-export def IndexerKCache = class (dim: int) (
-    def pages: mut list of (shared array of (float, dyn, dyn)) = list of (shared array of (float, dyn, dyn)) ()
-    def tail: mut array of (float, dyn, dyn) = array of float (KV_PAGE_SIZE, dim)
+export def IndexerKCache = class (def headDim: dim) (
+    def pages: mut list of (shared array of (float, KV_PAGE_SIZE, this.headDim)) = list of (shared array of (float, KV_PAGE_SIZE, this.headDim)) ()
+    def tail: mut array of (float, KV_PAGE_SIZE, this.headDim) = array of float (KV_PAGE_SIZE, this.headDim)
     var count: int = 0
 
     def reset = fn mut (): void -> (
@@ -165,12 +167,12 @@ export def IndexerKCache = class (dim: int) (
 
     def readAt = fn (pos: int): slice of float -> (
         def p = pos // KV_PAGE_SIZE
-        def page: array of (float, dyn, dyn) = if p < this.pages.size() then (this.pages.at(p)) else (this.tail)
+        def page: array of (float, KV_PAGE_SIZE, this.headDim) = if p < this.pages.size() then (this.pages.at(p)) else (this.tail)
         page.slice(pos % KV_PAGE_SIZE, _)
     )
 )
 
-export def MqaLayerState = class (nKv: int, hDim: int, idxDim: int) (
+export def MqaLayerState = class (nKv: dim, hDim: dim, idxDim: dim) (
     def kv: mut mdl.LayerKvCache = mdl.LayerKvCache(nKv, hDim)
     def idxK: mut IndexerKCache = IndexerKCache(idxDim)
 
@@ -199,18 +201,18 @@ export def allocateState = fn (cfg: NemoChonkConfig): mut NemoChonkState -> (
     def d = cfg.ssmStateSize
     def v = cfg.ssmInnerSize // h
     def r = cfg.ssmHouseholderCount
-    def channels = h * (d + r * (d + v))
+    def headChannels = d + r * (d + v)
     def histLen = cfg.ssmConvKernel - 1
     def gdps = list of (mut GdpLayerState?) ()
     def mqas = list of (mut MqaLayerState?) ()
     for i in 0..<cfg.numLayers do (
         if cfg.headCountKv.get(i) == 0 then (
-            gdps.add(GdpLayerState(channels, histLen, h, v, d))
+            gdps.add(GdpLayerState(h as dim, headChannels as dim, histLen as dim, v as dim, d as dim))
             mqas.add(null)
         ) else (
             def nKv = cfg.headCountKv.get(i)
             gdps.add(null)
-            mqas.add(MqaLayerState(nKv, cfg.headDim, cfg.indexerHeadDim))
+            mqas.add(MqaLayerState(nKv as dim, cfg.headDim, cfg.indexerHeadDim))
         )
     )
     NemoChonkState(gdps, mqas)
@@ -276,7 +278,7 @@ export def readConfig = fn (meta: gguf.GgufMeta): NemoChonkConfig -> (
         indexerTopK,
         numStreams as dim,
         numExperts as dim,
-        numExpertsUsed,
+        numExpertsUsed as dim,
         moeLatentSize as dim,
         expertWeightsScale,
         expertWeightsNorm,
@@ -348,7 +350,7 @@ export def loadWeights = fn io (
         def wo = gguf.load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, mixDim)
 
         var wg: shared tensor? of (float, mixDim, cfg.hiddenDim) = null
-        var ssmConv1d: shared array? of (float, dyn, dyn) = null
+        var ssmConv1d: shared array? of (float, convChannels, convKernel) = null
         var ssmAlpha: shared tensor? of (float, ssmHeads, cfg.hiddenDim) = null
         var ssmBeta: shared tensor? of (float, ssmBetaDim, cfg.hiddenDim) = null
         var ssmA: shared array? of float = null
@@ -435,6 +437,8 @@ export def loadWeights = fn io (
                 kDim,
                 vDim,
                 mixDim,
+                convChannels,
+                convKernel,
                 ssmHeads,
                 ssmBetaDim,
                 ffnDim,
@@ -651,10 +655,10 @@ def normalizeL2 = fn threadsafe (x: mut slice of float): void -> (
 
 # Runs one token of one head: decays `state`, applies one Householder update per key and value, reads the state with the
 # query, and writes the gated, normalized result to `out`. `channels` holds the query, keys and values of `GdpShape`.
-def runGdpToken = fn threadsafe (
+def runGdpToken of (V: dim, D: dim) = fn threadsafe (
     shape: GdpShape,
     channels: mut slice of float,
-    state: mut slice of (float, dyn, dyn),
+    state: mut slice of (float, V, D),
     decay: float,
     betas: slice of float,
     gate: slice of float,
@@ -695,7 +699,7 @@ def runGdpStep = fn (
     x: shared tensor of (float, lw.hiddenDim),
     st: mut GdpLayerState,
     cfg: NemoChonkConfig,
-    routerGpu: shared tensor? of (float, dyn),
+    routerGpu: shared tensor? of (float, lw.numExperts + lw.numExperts + lw.moeLatentSize),
 ): tuple of (shared tensor of (float, lw.hiddenDim), shared array of float, int) -> (
     def h = cfg.ssmGroupCount
     def d = cfg.ssmStateSize
@@ -734,12 +738,12 @@ def runGdpStep = fn (
     def rmsEps = cfg.rmsEps
 
     # Each head updates its own rows of the output, the memory and the convolution history.
-    def out = array of float (h, v)
+    def out = array of float (st.nHeads, st.vDim)
     par.forEachSliceMut(out, st.ssmStates, st.convStates, fn threadsafe (
         ih,
         headOut: mut slice of float,
-        state: mut slice of (float, dyn, dyn),
-        history: mut slice of (float, dyn, dyn)
+        state: mut slice of (float, st.vDim, st.dDim),
+        history: mut slice of (float, st.headChannels, st.convHist)
     ) -> (
         def channels = array of float (shape.perHead())
         for c in 0..<channels.size() do (
@@ -758,8 +762,8 @@ def runGdpStep = fn (
             headOut,
         )
     ))
-    def headsOut: shared tensor of (float, dyn, dyn) = freeze(out)
-    def outVec = headsOut.reshape of (lw.mixDim) ()
+    def headsOut: shared tensor of (float, st.nHeads, st.vDim) = freeze(out)
+    def outVec = headsOut.flatten() as shared tensor of (float, lw.mixDim)
     tuple(lw.wo.matmul(outVec), packed, routerOff)
 )
 
@@ -797,12 +801,12 @@ def runGdpBatch of (B: dim) = fn (
     def values = h * d * (1 + r)
 
     # conv1d + fastSiLU + GDP recurrence of one head per task, in one parallel barrier.
-    def out = array of float (h, v, batch)
+    def out = array of float (st.nHeads, st.vDim, B)
     par.forEachSliceMut(out, st.ssmStates, st.convStates, fn threadsafe (
         ih,
-        headOut: mut slice of (float, dyn, dyn),
-        state: mut slice of (float, dyn, dyn),
-        history: mut slice of (float, dyn, dyn)
+        headOut: mut slice of (float, st.vDim, B),
+        state: mut slice of (float, st.vDim, st.dDim),
+        history: mut slice of (float, st.headChannels, st.convHist)
     ) -> (
         def channels = array of float (batch, shape.perHead())
         for c in 0..<channels.dim(1) do (
@@ -828,8 +832,8 @@ def runGdpBatch of (B: dim) = fn (
             )
         )
     ))
-    def headsOut: shared tensor of (float, dyn, dyn, B) = freeze(out)
-    def outMat = headsOut.reshape of (lw.mixDim, B) ()
+    def headsOut: shared tensor of (float, st.nHeads, st.vDim, B) = freeze(out)
+    def outMat = headsOut.reshape of (st.nHeads * st.vDim, B) () as shared tensor of (float, lw.mixDim, B)
     lw.wo.matmul(outMat)
 )
 
@@ -842,8 +846,8 @@ def isWorseTopK = fn (sa: float, ia: int, sb: float, ib: int): bool -> (
 )
 
 # Selects top-K positions in [0..maxPos] with highest indexer scores and returns them sorted ascending.
-def selectIndexerTopK = fn (
-    idxQ: slice of (float, dyn, dyn),
+def selectIndexerTopK of (H: dim, D: dim) = fn (
+    idxQ: slice of (float, H, D),
     idxW: array of float,
     idxCache: IndexerKCache,
     maxPos: int,
@@ -859,7 +863,7 @@ def selectIndexerTopK = fn (
     for pos in 0..<total do (
         def key = idxCache.readAt(pos)
         var score = 0.0f
-        for h in 0..<idxQ.dim(0) do (
+        for h in 0..<H do (
             var dot = 0.0f
             for d in 0..<key.size() do (dot = dot + idxQ.at(h, d) * key.at(d))
             if dot > 0.0f then (
@@ -920,7 +924,7 @@ def selectIndexerTopK = fn (
 # scoped const borrowed parallel reads, par.forEachSliceMut, and canonical 4-way BLAS-1 ops.
 def computeSparseMqa of (H: dim, D: dim) = fn (
     queries: slice of (float, H, D),
-    kvCache: mdl.LayerKvCache,
+    kvCache: mdl.LayerKvCache of (headDim = D),
     selPos: array of int,
     scale: float
 ): mut unique array of (float, H, D) -> (
@@ -957,9 +961,9 @@ def runMqaStep = fn (
     mqaState: mut MqaLayerState,
     pos: int,
     cfg: NemoChonkConfig,
-    routerGpu: shared tensor? of (float, dyn),
+    routerGpu: shared tensor? of (float, lw.numExperts + lw.numExperts + lw.moeLatentSize),
 ): tuple of (shared tensor of (float, lw.hiddenDim), shared array of float, int) -> (
-    def kvCache = mqaState.kv
+    def kvCache = mqaState.kv as mut mdl.LayerKvCache of (headDim = cfg.headDim)
     def idxCache = mqaState.idxK
     def nHeads = cfg.numHeads
     def hDim = cfg.headDim
@@ -1004,8 +1008,8 @@ def runMqaStep = fn (
         def selPos = selectIndexerTopK(idxPacked.slice(0..<idxQLen).reshapeView of (idxHeads, idxDim) (), idxW, idxCache, pos, cfg.indexerTopK)
         computeSparseMqa(queries, kvCache, selPos, scale)
     )
-    def attnHeads: shared tensor of (float, dyn, dyn) = freeze(attnOut)
-    def attnVec = attnHeads.reshape of (lw.mixDim) ()
+    def attnHeads: shared tensor of (float, nHeads, hDim) = freeze(attnOut)
+    def attnVec = attnHeads.flatten() as shared tensor of (float, lw.mixDim)
     tuple(lw.wo.matmul(attnVec), mqaPacked, routerOff)
 )
 
@@ -1016,7 +1020,7 @@ def runMqaBatch of (B: dim) = fn (
     startPos: int,
     cfg: NemoChonkConfig
 ): shared tensor of (float, lw.hiddenDim, B) -> (
-    def kvCache = mqaState.kv
+    def kvCache = mqaState.kv as mut mdl.LayerKvCache of (headDim = cfg.headDim)
     def idxCache = mqaState.idxK
     def batch = xMat.dim(1)
     def nHeads = cfg.numHeads
@@ -1030,20 +1034,23 @@ def runMqaBatch of (B: dim) = fn (
     def vMat = lw.wv.matmul(xMat)
     def idxKRaw = lw.indexerAttnK!.matmul(xMat)
     def idxKNorm = applyLayerNormBatch(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
+    # Nemochonk layers have one KV head, so K and V are as wide as a head
+    def kHead = kMat as tensor of (float, hDim, B)
+    def vHead = vMat as tensor of (float, hDim, B)
 
     def qAll = array of float (B, nHeads, hDim)
     for m in 0..<batch do (
         def pos = startPos + m
         def slot = pos % KV_PAGE_SIZE
-        kMat.slice(_, m).copyTo(kvCache.kTails.at(0).sliceMut(slot, _))
-        vMat.slice(_, m).copyTo(kvCache.vTails.at(0).sliceMut(slot, _))
+        kHead.slice(_, m).copyTo(kvCache.kTails.at(0).sliceMut(slot, _))
+        vHead.slice(_, m).copyTo(kvCache.vTails.at(0).sliceMut(slot, _))
         kvCache.count = pos + 1
         if kvCache.count % KV_PAGE_SIZE == 0 then (kvCache.commitFullPage())
         idxCache.append(idxKNorm.slice(_, m).toArray().asSlice())
         for h in 0..<nHeads do (for d in 0..<hDim do (qAll.at(m, h, d) = qMat.get(h * hDim + d, m)))
     )
 
-    def attnHeads: shared tensor of (float, dyn, dyn, B) = if startPos + batch <= cfg.indexerTopK then (
+    def attnHeads: shared tensor of (float, nHeads, hDim, B) = if startPos + batch <= cfg.indexerTopK then (
         freeze(mdl.computePrefillAttention(qAll.asSlice(), kvCache, startPos, nHeads, 0, scale))
     ) else (
         def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
@@ -1066,7 +1073,7 @@ def runMqaBatch of (B: dim) = fn (
         )
         freeze(out)
     )
-    def attnMat = attnHeads.reshape of (lw.mixDim, B) ()
+    def attnMat = attnHeads.reshape of (nHeads * hDim, B) () as shared tensor of (float, lw.mixDim, B)
     lw.wo.matmul(attnMat)
 )
 
@@ -1078,10 +1085,10 @@ def routeTokenSlice = fn (
     selScores: slice of float,
     probs: slice of float,
     nExperts: int,
-    topK: int,
+    topK: dim,
     normWeights: bool,
     weightScale: float,
-): tuple of (shared array of int, shared array of float) -> (
+): tuple of (shared array of (int, topK), shared array of (float, topK)) -> (
     def topIdx = array of int (topK)
     def topSel = array of float (topK)
     for k in 0..<topK do (
@@ -1126,10 +1133,10 @@ def routeToken = fn (
     selScores: array of float,
     probs: array of float,
     nExperts: int,
-    topK: int,
+    topK: dim,
     normWeights: bool,
     weightScale: float,
-): tuple of (shared array of int, shared array of float) -> (
+): tuple of (shared array of (int, topK), shared array of (float, topK)) -> (
     routeTokenSlice(selScores.asSlice(), probs.asSlice(), nExperts, topK, normWeights, weightScale)
 )
 
@@ -1137,7 +1144,7 @@ def enqueueMoeRouter = fn (
     lw: NemoChonkLayer,
     routed: shared tensor of (float, lw.hiddenDim),
     cfg: NemoChonkConfig,
-): shared tensor of (float, dyn) -> (
+): shared tensor of (float, lw.numExperts + lw.numExperts + lw.moeLatentSize) -> (
     def logits = lw.ffnGateInp!.matmul(routed)
     def probs = logits.sigmoid()
     def selTensor = if cfg.routerBiasOnLogits then (logits + lw.ffnExpProbsB!) else (probs + lw.ffnExpProbsB!)
@@ -1154,7 +1161,6 @@ def runMoeStepFromPacked = fn (
 ): shared tensor of (float, lw.hiddenDim) -> (
     def nExp = cfg.numExperts
     def topK = cfg.numExpertsUsed
-    def latentDim = int(lw.moeLatentSize)
 
     def (topIdx, topW) = routeTokenSlice(
         packed.slice(routerOff..<routerOff + nExp),
@@ -1164,7 +1170,8 @@ def runMoeStepFromPacked = fn (
         cfg.expertWeightsNorm,
         cfg.expertWeightsScale,
     )
-    def latent = packed.slice(routerOff + 2 * nExp..<routerOff + 2 * nExp + latentDim)
+    def latentOff = (routerOff + 2 * nExp) as dim
+    def latent = packed.slice(latentOff..<latentOff + lw.moeLatentSize)
 
     # Enqueue wo -> hcWrite1D -> ffnIn -> shared expert on GPU before CPU-overflow routed experts
     # so GPU and CPU run concurrently without a mid-layer readback stall.
@@ -1172,13 +1179,9 @@ def runMoeStepFromPacked = fn (
     def shAct = clampedReluSqr1D(shUp, cfg.reluClamp)
     def shOut = lw.ffnDownShexp!.matmul(shAct)
 
-    def topKDim: dim = topK as dim
-    def topIdxDyn: shared tensor of (int, dyn) = topIdx
-    def topIdxT = topIdxDyn.reshape of (topKDim) ()
-    def topWDyn: shared tensor of (float, dyn) = topW
-    def topWT = topWDyn.reshape of (topKDim) ()
-    def latentDyn: shared tensor of (float, dyn) = freeze(latent.toArray())
-    def latentT = latentDyn.reshape of (lw.moeLatentSize) ()
+    def topIdxT: shared tensor of (int, topK) = topIdx
+    def topWT: shared tensor of (float, topK) = topW
+    def latentT: shared tensor of (float, lw.moeLatentSize) = freeze(latent.toArray())
     def eUp = lw.ffnUpExps!.matmulIndexed(topIdxT, latentT)
     def eAct = clampedReluSqrBatch(eUp, cfg.reluClamp)
     def eDown = lw.ffnDownExps!.matmulIndexed(topIdxT, eAct)
@@ -1210,9 +1213,8 @@ def runMoeBatch of (B: dim) = fn (
 
     # Build (topK, B) expert-index and weight matrices, then dispatch all active experts in
     # single-barrier matmulIndexed calls (BIP090-I3).
-    def topKDim: dim = topK as dim
-    def idxBuf = array of int (topKDim, B)
-    def wtBuf = array of float (topKDim, B)
+    def idxBuf = array of int (topK, B)
+    def wtBuf = array of float (topK, B)
     def selArr = array of float (nExp)
     def probArr = array of float (nExp)
     for m in 0..<batch do (
@@ -1228,12 +1230,12 @@ def runMoeBatch of (B: dim) = fn (
             wtBuf.at(k, m) = tW.at(k)
         )
     )
-    def topIdxMat: shared tensor of (int, topKDim, B) = freeze(idxBuf)
-    def topWMat: shared tensor of (float, topKDim, B) = freeze(wtBuf)
+    def topIdxMat: shared tensor of (int, topK, B) = freeze(idxBuf)
+    def topWMat: shared tensor of (float, topK, B) = freeze(wtBuf)
     def eUp = lw.ffnUpExps!.matmulIndexed(topIdxMat, latentMat)
     def eAct = clampedReluSqr3D(eUp, cfg.reluClamp)
     def eDown = lw.ffnDownExps!.matmulIndexed(topIdxMat, eAct)
-    def routedAccMat = (eDown * topWMat.unsqueeze(0).broadcast of (lw.moeLatentSize, topKDim, B) ()).sum(1)
+    def routedAccMat = (eDown * topWMat.unsqueeze(0).broadcast of (lw.moeLatentSize, topK, B) ()).sum(1)
     def routedNormed = applyRmsNormBatch(routedAccMat, lw.ffnRoutedNorm!, cfg.rmsEps)
     def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
 
