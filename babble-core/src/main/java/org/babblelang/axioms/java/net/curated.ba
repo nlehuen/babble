@@ -43,7 +43,8 @@ axiom java.net.InetSocketAddress: class static (
     def new: fn io (hostname: string!, port: int)
 )
 
-axiom java.net.ServerSocket: class (
+# One thread may accept while another binds or closes.
+axiom java.net.ServerSocket: class send sync (
     #@ keep-sorted:on
     def accept: fn io (): java.net.Socket!
     def bind: fn io (endpoint: java.net.SocketAddress?): void

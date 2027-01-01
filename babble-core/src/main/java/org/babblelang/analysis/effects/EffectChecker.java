@@ -365,6 +365,8 @@ public final class EffectChecker {
         return javaResolver.isImmutableConstantValue(type);
     }
 
+    final SharedCaptures sharedCaptures = new SharedCaptures();
+
     public int callableIdOf(FunctionType fn) {
         return currentTree != null ? currentTree.typingFacts().functionLiteralId(fn) : -1;
     }
@@ -387,15 +389,17 @@ public final class EffectChecker {
         if (callableId <= 0) {
             return null;
         }
+        String shared = sharedCaptures.of(currentTree, callableId, false);
         SymbolicEffectSummary sym = symbolicSummaries.get(callableId);
         if (sym != null) {
-            return new ModuleSummary.CallableEffectTemplate(sym);
+            return new ModuleSummary.CallableEffectTemplate(sym, shared);
         }
         CallableSummary base = visibleSummaries.getOrDefault(callableId, summaries.get(callableId));
         if (base == null || fn == null) {
             return null;
         }
-        return new ModuleSummary.CallableEffectTemplate(SymbolicEffectSummary.fixed(base, true));
+        return new ModuleSummary.CallableEffectTemplate(
+                SymbolicEffectSummary.fixed(base, true), shared);
     }
 
     // ================================================================ 2. Inference Driver
@@ -432,6 +436,7 @@ public final class EffectChecker {
 
         TypedEffectContext teCtx = typedEffectContext();
         Map<Integer, Set<Integer>> edges = EffectCallGraph.build(teCtx, cids);
+        sharedCaptures.start(tree, edges);
         List<EffectFixpointDriver.WtoElement<Integer>> wto =
                 EffectFixpointDriver.buildWto(cids, edges);
         cyclicCallables.addAll(EffectFixpointDriver.cyclicNodes(wto));
@@ -855,6 +860,9 @@ public final class EffectChecker {
             TypedCallable callable,
             CallableSummary current,
             boolean emitDiagnostics) {
+        if (!emitDiagnostics) {
+            sharedCaptures.restart(callable.id());
+        }
         if (callable.isFunction()) {
             return analyzeFunctionBody(tree, callable, current, emitDiagnostics, emitDiagnostics);
         }

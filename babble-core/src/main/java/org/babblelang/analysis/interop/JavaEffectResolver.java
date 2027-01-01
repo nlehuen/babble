@@ -15,7 +15,9 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.babblelang.analysis.model.CallableParam;
@@ -79,6 +81,7 @@ public final class JavaEffectResolver {
     private final Supplier<AxiomData.AxiomTable> localAxioms;
     private final Function<TypeDescriptor.Member, CallableSummary> memberSummaryLookup;
     private final Set<String> reportedRedundantAxioms = new HashSet<>();
+    private final Map<Class<?>, Boolean> provedImmutable = new ConcurrentHashMap<>();
 
     public JavaEffectResolver(
             HostEffects hostEffects,
@@ -357,6 +360,10 @@ public final class JavaEffectResolver {
         return resolveJavaMethodProfile(jm.owner(), jm.name(), exact);
     }
 
+    /**
+     * Whether an axiom declares {@code cls} {@code immutable}, or its structure proves it ({@code
+     * BIP054-I4}): in both cases, if its type arguments are.
+     */
     public boolean isJavaClassDeeplyImmutable(Class<?> cls) {
         if (cls == null) {
             return false;
@@ -367,7 +374,15 @@ public final class JavaEffectResolver {
                         cls, axioms::directClassAxiom, AxiomData.ClassAxiom::immutable)) {
             return true;
         }
-        return hostEffects.axiomRegistry().isDeeplyImmutable(cls);
+        AxiomRegistry registry = hostEffects.axiomRegistry();
+        return registry.isDeeplyImmutable(cls)
+                || (hostEffects.bytecodeEffectAnalysis()
+                        && Modifier.isFinal(cls.getModifiers())
+                        && provedImmutable.computeIfAbsent(
+                                cls,
+                                c ->
+                                        StructuralImmutability.proves(
+                                                c, registry::isDeeplyImmutable)));
     }
 
     public boolean isJavaClassSend(Class<?> cls) {
@@ -1049,6 +1064,27 @@ public final class JavaEffectResolver {
                 exec, hostEffects.axiomRegistry(), hostEffects.classLoader());
     }
 
+    /**
+     * Whether the bytecode of {@code owner.methodName(paramTypes)} (a constructor for {@code
+     * <init>}) proves that it runs its callback parameter {@code index} only during the call
+     * ({@code BIP054-D9}). Like {@link #throwsJavaError}, the answer is not about an override.
+     */
+    public boolean runsOnlyDuringCall(
+            Class<?> owner, String methodName, Class<?>[] paramTypes, int index) {
+        if (!hostEffects.bytecodeEffectAnalysis()) {
+            return false;
+        }
+        try {
+            return CallbackLifetimes.runsOnlyDuringCall(
+                    "<init>".equals(methodName)
+                            ? owner.getConstructor(paramTypes)
+                            : owner.getMethod(methodName, paramTypes),
+                    index);
+        } catch (NoSuchMethodException | SecurityException e) {
+            return false;
+        }
+    }
+
     /** Whether no subclass can replace the body of {@code method}. */
     public static boolean isClosed(Method method) {
         return JavaFactClassifier.isClosed(method);
@@ -1119,6 +1155,36 @@ public final class JavaEffectResolver {
         return owner != null
                 && methodName != null
                 && hostEffects.axiomRegistry().aliasesElements(owner, methodName);
+    }
+
+    /**
+     * Whether an axiom says that no other thread runs the callback given to {@code
+     * owner.methodName(paramTypes)} (a constructor for {@code <init>}): the axiom has no {@code
+     * io}, or it is {@code storesCallback} ({@code BIP054-D10}).
+     */
+    public boolean trustedOnThread(Class<?> owner, String methodName, Class<?>[] paramTypes) {
+        AxiomData.AxiomTable local = localAxioms.get();
+        AxiomData.MemberAxiom axiom;
+        try {
+            if ("<init>".equals(methodName)) {
+                Constructor<?> ctor = owner.getConstructor(paramTypes);
+                axiom = AxiomData.lookupConstructor(owner, ctor, local::directMembers);
+                if (axiom == null) {
+                    axiom = hostEffects.axiomRegistry().constructorAxiom(owner, ctor);
+                }
+            } else {
+                Method method = owner.getMethod(methodName, paramTypes);
+                axiom = AxiomData.lookupMethod(owner, methodName, method, local::directMembers);
+                if (axiom == null) {
+                    axiom = hostEffects.axiomRegistry().methodAxiom(owner, methodName, method);
+                }
+            }
+        } catch (NoSuchMethodException | SecurityException e) {
+            return false;
+        }
+        return axiom != null
+                && (axiom.storesCallback()
+                        || (!axiom.inferredEffects() && axiom.effects().isHermetic()));
     }
 
     /** The host axioms naming a member of {@code owner} (tier 2). */

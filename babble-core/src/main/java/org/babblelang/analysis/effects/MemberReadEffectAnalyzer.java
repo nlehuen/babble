@@ -104,6 +104,7 @@ final class MemberReadEffectAnalyzer {
             }
             if (sm != null && (sm.isMutable() || !ec.host.isQualSync(resType, staticCap))) {
                 w.accum.markNonThreadsafe("reads non-Sync static member '" + fieldName + "'");
+                SharedCaptures.onGlobalRead(w, fieldName, sm.isMutable(), resType);
             }
             return (immRes || immStatic)
                     ? EvalResult.EMPTY_CONST_SHARED
@@ -119,9 +120,11 @@ final class MemberReadEffectAnalyzer {
                 w.accum.deterministic = false;
                 if (!ec.host.isQualSync(resType, expCap)) {
                     w.accum.markNonThreadsafe("reads mutable module export '" + fieldName + "'");
+                    SharedCaptures.onGlobalRead(w, fieldName, false, resType);
                 }
             } else if (!ec.host.isQualSync(resType, expCap)) {
                 w.accum.markNonThreadsafe("reads non-Sync module export '" + fieldName + "'");
+                SharedCaptures.onGlobalRead(w, fieldName, false, resType);
             }
             return (immRes || immExport)
                     ? EvalResult.EMPTY_CONST_SHARED

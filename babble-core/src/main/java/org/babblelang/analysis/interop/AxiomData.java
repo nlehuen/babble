@@ -314,7 +314,11 @@ public final class AxiomData {
                         false,
                         view,
                         shallow,
-                        fresh);
+                        fresh,
+                        true,
+                        allTrue(paramCount),
+                        callingParams,
+                        storesCallback);
             }
             if (hasSignature) {
                 int len = Math.min(paramCount, mutParams.length);

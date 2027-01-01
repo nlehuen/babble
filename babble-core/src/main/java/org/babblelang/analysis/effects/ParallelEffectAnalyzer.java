@@ -149,7 +149,11 @@ final class ParallelEffectAnalyzer {
             Type declType,
             Capability refCap,
             TypedExpr.VarRef ref) {
-        if (decl == null || w.isCapturedClassDef(decl)) {
+        if (decl == null) {
+            return;
+        }
+        SharedCaptures.onRead(w, decl, info, declType, refCap, ref.name());
+        if (w.isCapturedClassDef(decl)) {
             return;
         }
         BranchContext br = w.state.activeParallelBranch;

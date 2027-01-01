@@ -158,7 +158,10 @@ public class JavaFactTiersTestCase {
         }
     }
 
+    /** An axiom may call it immutable, but an array field proves nothing. */
     public static final class Immutable {
+        final int[] data = {1};
+
         public int field() {
             return 1;
         }
@@ -286,7 +289,7 @@ public class JavaFactTiersTestCase {
     }
 
     @Test
-    public void classFactsAreTrusted() {
+    public void unprovedClassFactsAreTrusted() {
         BuiltinAxioms axioms =
                 BuiltinAxioms.fromSource(
                         "axiom "

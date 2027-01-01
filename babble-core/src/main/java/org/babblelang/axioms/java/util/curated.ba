@@ -162,6 +162,7 @@ axiom java.util.IdentityHashMap of (K, V): class notnull unordered (
 # QUESTIONABLE: enforced on Babble classes (and overridden for Scanner), but assumes every other Java Iterator implementation obeys core iterator effects
 # hasNext is not nothrow: a closed Scanner throws IllegalStateException (BIP032 J2)
 axiom java.util.Iterator of E: class notnull (
+    def forEachRemaining: fn io calling action (action: java.util.function.Consumer! of E): void
     def hasNext: fn (): bool
     def next: fn mut shallow (): E
     def remove: fn mut (): void
@@ -218,9 +219,9 @@ axiom java.util.Locale: class immutable (
 # QUESTIONABLE: enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
 axiom java.util.Map of (K, V): class notnull send (
     def clear: fn mut shallow (): void
-    def compute: fn ... (key: K, remappingFunction: java.util.function.BiFunction! of (K, V?, V?)): V?
-    def computeIfAbsent: fn ... (key: K, mappingFunction: java.util.function.Function! of (K, V)): V?
-    def computeIfPresent: fn ... (key: K, remappingFunction: java.util.function.BiFunction! of (K, V, V?)): V?
+    def compute: fn io storesCallback calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction! of (K, V?, V?)): V?
+    def computeIfAbsent: fn io storesCallback calling mappingFunction (key: K, mappingFunction: java.util.function.Function! of (K, V)): V?
+    def computeIfPresent: fn io storesCallback calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction! of (K, V, V?)): V?
     def containsKey: fn (key: any?): bool
     def containsValue: fn (value: any?): bool
     def entrySet: fn nothrow view (): java.util.Set! of (mut java.util.Map.Entry! of (K, V))
@@ -231,7 +232,7 @@ axiom java.util.Map of (K, V): class notnull send (
     def hashCode: fn (): int
     def isEmpty: fn (): bool
     def keySet: fn nothrow view (): java.util.Set! of K
-    def merge: fn ... (key: K, value: V, remappingFunction: java.util.function.BiFunction! of (V, V, V?)): V?
+    def merge: fn io storesCallback calling remappingFunction (key: K, value: V, remappingFunction: java.util.function.BiFunction! of (V, V, V?)): V?
     def put: fn mut shallow (key: shared K, value: shared V): V?
     def putAll: fn mut shallow (m: shared java.util.Map! of (K, V)): void
     def putIfAbsent: fn mut shallow (key: shared K, value: shared V): V?

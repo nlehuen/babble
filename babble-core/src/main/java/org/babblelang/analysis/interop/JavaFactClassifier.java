@@ -40,21 +40,42 @@ public final class JavaFactClassifier {
             boolean bytecodeAnalysis,
             ClassLoader loader) {
         Set<JavaFact> stated = stated(exec, profile, axiom, returnNonNull);
+        boolean bodyKnown = exec != null && bytecodeAnalysis && (exactReceiver || isClosed(exec));
+        boolean callbacksProved = bodyKnown && runsCallbacksDuringCall(exec, profile);
+        if (callbacksProved) {
+            stated.add(JavaFact.CALLBACKS_DURING_CALL);
+        }
         Set<JavaFact> proved =
-                stated.isEmpty()
-                                || exec == null
-                                || !bytecodeAnalysis
-                                || !(exactReceiver || isClosed(exec))
+                stated.isEmpty() || !bodyKnown
                         ? Set.of()
                         : proved(
                                 exec,
                                 profile,
                                 BytecodeEffectAnalyzer.analyze(exec, AxiomRegistry.EMPTY, loader));
+        if (callbacksProved) {
+            proved.add(JavaFact.CALLBACKS_DURING_CALL);
+        }
         Map<JavaFact, Tier> out = new EnumMap<>(JavaFact.class);
         for (JavaFact fact : stated) {
             out.put(fact, proved.contains(fact) ? Tier.VERIFIED : Tier.TRUSTED);
         }
         return out;
+    }
+
+    /** Whether {@code exec} has callbacks and provably runs them only during the call. */
+    private static boolean runsCallbacksDuringCall(Executable exec, JavaCallProfile profile) {
+        Class<?>[] params = exec.getParameterTypes();
+        boolean found = false;
+        for (int i = 0; i < params.length; i++) {
+            if (profile.callingParams().contains(i)
+                    || params[i].isAnnotationPresent(FunctionalInterface.class)) {
+                if (!CallbackLifetimes.runsOnlyDuringCall(exec, i)) {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        return found;
     }
 
     /** Whether no subclass can replace the body of {@code exec} that bytecode analysis reads. */

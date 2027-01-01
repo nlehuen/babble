@@ -793,7 +793,8 @@ ordinary built-ins live in `babble-core/src/main/java/org/babblelang/axioms/` wh
 from JVM bytecode on the fly (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`
 dumps what the compiler assumes or infers, and says which facts it verified from bytecode and which it only
 trusts). Inference covers a method that a subclass may override only when the object was built in the same
-function; elsewhere, a call to such a method without an axiom is `io`. An axiom that the bytecode disproves is an error. Java hosts can also annotate APIs with `@Pure`, `@Mut`,
+function; elsewhere, a call to such a method without an axiom is `io`. An axiom that the bytecode disproves is an error. A callback that Java may run on another thread
+(`Thread`, an executor, a parallel stream) may not capture mutable data. Java hosts can also annotate APIs with `@Pure`, `@Mut`,
 `@Shared`, `@Volatile`, `@Nothrow`, and `@IO` from `org.babblelang.effects` (or configure an engine
 with `assumeEffects` / `allowAxioms(false)`, which become axioms of the engine; the embedded
 `std/` stays trusted under `allowAxioms(false)` and `allowTopLevelIO(false)`). BIP007's former

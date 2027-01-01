@@ -7,13 +7,17 @@
 #@ keep-sorted:on
 axiom java.util.function.BiConsumer of (T, U): class notnull (
     def accept: fn ... (t: T, u: U)
+    def andThen: fn ... storesCallback (after: java.util.function.BiConsumer! of (T, U)): java.util.function.BiConsumer! of (T, U)
 )
 
 axiom java.util.function.BiFunction of (T, U, R): class notnull (
+    def andThen: fn of V ... storesCallback (after: java.util.function.Function! of (R, V)): java.util.function.BiFunction! of (T, U, V)
     def apply: fn ... (t: T, u: U): R
 )
 
 axiom java.util.function.BiPredicate of (T, U): class notnull (
+    def and: fn ... storesCallback (other: java.util.function.BiPredicate! of (T, U)): java.util.function.BiPredicate! of (T, U)
+    def or: fn ... storesCallback (other: java.util.function.BiPredicate! of (T, U)): java.util.function.BiPredicate! of (T, U)
     def test: fn ... (t: T, u: U): bool
 )
 
@@ -25,12 +29,14 @@ axiom java.util.function.BooleanSupplier: class notnull (
 
 axiom java.util.function.Consumer of T: class notnull (
     def accept: fn ... (t: T)
+    def andThen: fn ... storesCallback (after: java.util.function.Consumer! of T): java.util.function.Consumer! of T
 )
 
 axiom java.util.function.DoubleBinaryOperator: class notnull (
 )
 
 axiom java.util.function.DoubleConsumer: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.DoubleConsumer!): java.util.function.DoubleConsumer!
 )
 
 axiom java.util.function.DoubleFunction of R: class notnull (
@@ -38,6 +44,8 @@ axiom java.util.function.DoubleFunction of R: class notnull (
 )
 
 axiom java.util.function.DoublePredicate: class notnull (
+    def and: fn ... storesCallback (other: java.util.function.DoublePredicate!): java.util.function.DoublePredicate!
+    def or: fn ... storesCallback (other: java.util.function.DoublePredicate!): java.util.function.DoublePredicate!
 )
 
 axiom java.util.function.DoubleSupplier: class notnull (
@@ -50,16 +58,21 @@ axiom java.util.function.DoubleToLongFunction: class notnull (
 )
 
 axiom java.util.function.DoubleUnaryOperator: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.DoubleUnaryOperator!): java.util.function.DoubleUnaryOperator!
+    def compose: fn ... storesCallback (before: java.util.function.DoubleUnaryOperator!): java.util.function.DoubleUnaryOperator!
 )
 
 axiom java.util.function.Function of (T, R): class notnull (
+    def andThen: fn of V ... storesCallback (after: java.util.function.Function! of (R, V)): java.util.function.Function! of (T, V)
     def apply: fn ... (t: T): R
+    def compose: fn of V ... storesCallback (before: java.util.function.Function! of (V, T)): java.util.function.Function! of (V, R)
 )
 
 axiom java.util.function.IntBinaryOperator: class notnull (
 )
 
 axiom java.util.function.IntConsumer: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.IntConsumer!): java.util.function.IntConsumer!
 )
 
 axiom java.util.function.IntFunction of R: class notnull (
@@ -67,6 +80,8 @@ axiom java.util.function.IntFunction of R: class notnull (
 )
 
 axiom java.util.function.IntPredicate: class notnull (
+    def and: fn ... storesCallback (other: java.util.function.IntPredicate!): java.util.function.IntPredicate!
+    def or: fn ... storesCallback (other: java.util.function.IntPredicate!): java.util.function.IntPredicate!
 )
 
 axiom java.util.function.IntSupplier: class notnull (
@@ -79,12 +94,15 @@ axiom java.util.function.IntToLongFunction: class notnull (
 )
 
 axiom java.util.function.IntUnaryOperator: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.IntUnaryOperator!): java.util.function.IntUnaryOperator!
+    def compose: fn ... storesCallback (before: java.util.function.IntUnaryOperator!): java.util.function.IntUnaryOperator!
 )
 
 axiom java.util.function.LongBinaryOperator: class notnull (
 )
 
 axiom java.util.function.LongConsumer: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.LongConsumer!): java.util.function.LongConsumer!
 )
 
 axiom java.util.function.LongFunction of R: class notnull (
@@ -92,6 +110,8 @@ axiom java.util.function.LongFunction of R: class notnull (
 )
 
 axiom java.util.function.LongPredicate: class notnull (
+    def and: fn ... storesCallback (other: java.util.function.LongPredicate!): java.util.function.LongPredicate!
+    def or: fn ... storesCallback (other: java.util.function.LongPredicate!): java.util.function.LongPredicate!
 )
 
 axiom java.util.function.LongSupplier: class notnull (
@@ -104,6 +124,8 @@ axiom java.util.function.LongToIntFunction: class notnull (
 )
 
 axiom java.util.function.LongUnaryOperator: class notnull (
+    def andThen: fn ... storesCallback (after: java.util.function.LongUnaryOperator!): java.util.function.LongUnaryOperator!
+    def compose: fn ... storesCallback (before: java.util.function.LongUnaryOperator!): java.util.function.LongUnaryOperator!
 )
 
 axiom java.util.function.ObjDoubleConsumer of T: class notnull (
@@ -119,6 +141,8 @@ axiom java.util.function.ObjLongConsumer of T: class notnull (
 )
 
 axiom java.util.function.Predicate of T: class notnull (
+    def and: fn ... storesCallback (other: java.util.function.Predicate! of T): java.util.function.Predicate! of T
+    def or: fn ... storesCallback (other: java.util.function.Predicate! of T): java.util.function.Predicate! of T
     def test: fn ... (t: T): bool
 )
 

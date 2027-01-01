@@ -1209,6 +1209,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                         ParallelEffectAnalyzer.canScopedConstBorrowThis(this, thisType)
                                 ? Capability.CONST_BORROWED
                                 : thisCap;
+                SharedCaptures.onThis(this, thisType, effThisCap);
                 flow.heap = flow.heap.seedThis();
                 yield EvalResult.of(ValueRef.THIS, effThisCap);
             }
@@ -1378,6 +1379,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         BindingId binding = def.binding();
         BindingInfo info = binding != null ? tree.bindingInfo(binding) : null;
+        if (info != null && !info.isReassigned()) {
+            ec.sharedCaptures.define(binding, def.init());
+        }
         Type defType = info != null ? info.type() : def.type();
         boolean pushMemberTransfer =
                 kind == LoweringTargets.DefKind.MEMBER

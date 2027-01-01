@@ -802,6 +802,9 @@ public final class DiagnosticHints {
             }
             return DiagnosticCode.W0001;
         }
+        if (message.startsWith("Callback must be threadsafe:")) {
+            return DiagnosticCode.E0311;
+        }
         if (message.startsWith("Autograd type error:")) {
             return DiagnosticCode.E0246;
         }

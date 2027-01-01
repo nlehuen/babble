@@ -16,9 +16,10 @@ public final class ModuleSummary {
 
     /**
      * AST-free higher-order effect specialization template for an exported or session-committed
-     * callable, backed by {@link SymbolicEffectSummary} ({@code BIP027-I4}).
+     * callable, backed by {@link SymbolicEffectSummary} ({@code BIP027-I4}). {@code sharedCapture}
+     * says what it shares that another thread must not touch, or is null ({@code BIP054-D10}).
      */
-    public record CallableEffectTemplate(SymbolicEffectSummary summary) {
+    public record CallableEffectTemplate(SymbolicEffectSummary summary, String sharedCapture) {
         public CallableSummary base() {
             return summary.base;
         }

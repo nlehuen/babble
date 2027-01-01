@@ -34,6 +34,7 @@ import org.babblelang.analysis.model.Nullness;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * AST-free immutable query registry and lazy package cache for Babble's curated Java interop axioms
@@ -472,8 +473,11 @@ public final class AxiomRegistry {
             }
             List<AxiomData.MemberAxiom> members = directMembers(cur);
             if (members != null) {
+                // A kept callback runs through the one abstract method, not a default method.
+                Method sam = JavaTypes.functionalMethod(cur);
                 for (AxiomData.MemberAxiom ax : members) {
                     if (ax.kind() == AxiomData.MemberKind.INSTANCE
+                            && (sam == null || sam.getName().equals(ax.name()))
                             && ax.curated()
                             && !ax.inferredEffects()
                             && ax.callingParams().isEmpty()

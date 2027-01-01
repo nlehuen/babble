@@ -1278,6 +1278,7 @@ final class BabbleCallContracts {
         }
         ModuleSummary.CallableEffectTemplate template = ec.host.remoteCallableTemplate(fn);
         if (template != null) {
+            SharedCaptures.onImportedCall(ec, ownerCallableId, template);
             SymbolicEffectSummary sym = template.summary();
             if (sym.isParametric() && fn.forwardedEffectParams().isEmpty()) {
                 return new ResolvedBabbleTarget(residualSummaryOf(sym), sym, -1);

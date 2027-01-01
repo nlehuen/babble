@@ -104,7 +104,12 @@ public final class AxiomDumper {
     public static String dumpClass(Class<?> cls, AxiomRegistry axioms) {
         AxiomRegistry effective = axioms != null ? axioms : AxiomRegistry.standard();
         StringBuilder sb = new StringBuilder();
-        if (effective.isDeeplyImmutable(cls)) {
+        boolean immutable = StructuralImmutability.proves(cls, _ -> false);
+        if (immutable) {
+            sb.append("# verified: immutable\n");
+        } else if (effective.isDeeplyImmutable(cls)
+                || StructuralImmutability.proves(cls, effective::isDeeplyImmutable)) {
+            immutable = true;
             sb.append("# trusted: immutable\n");
         }
         sb.append("axiom ").append(cls.getName().replace('$', '.'));
@@ -123,7 +128,7 @@ public final class AxiomDumper {
         if (effective.nullMarked(cls)) {
             sb.append(" notnull");
         }
-        if (effective.isDeeplyImmutable(cls)) {
+        if (immutable) {
             sb.append(" immutable");
         }
         if (effective.isUnordered(cls)) {

@@ -98,6 +98,21 @@ final class JavaCallLowering {
         return m != null && !JavaEffectResolver.isClosed(m) && !runsExactly(ec, m, receiver);
     }
 
+    /**
+     * Whether the bytecode proves that the callback in parameter {@code index} runs only during the
+     * call, on the calling thread ({@code BIP054-D9}).
+     */
+    private static boolean runsOnlyDuringCall(
+            EffectChecker ec,
+            Class<?> owner,
+            String methodName,
+            Class<?>[] paramTypes,
+            ValueRef receiver,
+            int index) {
+        return !mayRunOverride(ec, owner, methodName, paramTypes, receiver)
+                && ec.javaResolver.runsOnlyDuringCall(owner, methodName, paramTypes, index);
+    }
+
     static EvalResult evalResolvedCollectionMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -622,6 +637,7 @@ final class JavaCallLowering {
                     JavaSamLowering.resolveJavaParamSamClass(
                             javaParamTypes, genericParamTypes, varArgs, fixed, i, pIdx);
             List<CallTransfer.CallbackCandidate> candidates = List.of();
+            boolean duringCall = false;
             if (samClass != null) {
                 boolean unforwardedEnclosingCalling =
                         JavaSamLowering.isUnforwardedEnclosingCalling(w, resolver, argExprs[i]);
@@ -643,6 +659,30 @@ final class JavaCallLowering {
                                 : CallContract.CallbackInvocation.SYNCHRONOUS;
                 boolean curatedCalling = profile.callingParams().contains(pIdx);
                 Method samMethod = JavaTypes.functionalMethod(samClass);
+                duringCall =
+                        !curatedCalling
+                                && owner != null
+                                && javaParamTypes != null
+                                && runsOnlyDuringCall(
+                                        ec, owner, methodName, javaParamTypes, recvRef, pIdx);
+                if (!curatedCalling
+                        && !duringCall
+                        && rc == null
+                        && samMethod != null
+                        && (owner == null
+                                || javaParamTypes == null
+                                || !ec.javaResolver.trustedOnThread(
+                                        owner, methodName, javaParamTypes))) {
+                    String shared = SharedCaptures.ofCallback(w, argExprs[i], samMethod.getName());
+                    if (shared != null) {
+                        w.report(
+                                "Callback must be threadsafe: "
+                                        + calleeLabel
+                                        + " may run it on another thread, and it "
+                                        + shared,
+                                argExprs[i]);
+                    }
+                }
                 int samArity = samMethod != null ? samMethod.getParameterCount() : 0;
                 CallContract.CallbackArgFlow argFlow = null;
                 CallContract.CallbackReturnSink sink = CallContract.CallbackReturnSink.DISCARDED;
@@ -691,6 +731,11 @@ final class JavaCallLowering {
             Capability argCap = w.capOf(argExprs[i]);
             Capability expectedCap;
             if (samClass != null && JavaSamLowering.isSamCallableArg(argType, ec)) {
+                if (duringCall && pIdx < effectiveParamModes.length) {
+                    // The function ends with the call; what it returns may not (BIP054-D9).
+                    pm = CallContract.SlotMode.CONST_BORROW;
+                    effectiveParamModes[pIdx] = pm;
+                }
                 expectedCap =
                         pm.borrow()
                                 ? (argCap.isMut()

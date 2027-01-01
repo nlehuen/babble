@@ -144,6 +144,7 @@ final class AssignEffectAnalyzer {
                 w.flow.env.put(decl, next);
                 return EvalResult.of(next, rhsCap);
             }
+            SharedCaptures.onWrite(w, decl, assignedName);
             if (declFn > 0
                     && w.frameChain.contains(declFn)
                     && !w.ec.escapedCapturedLocals.contains(decl)) {

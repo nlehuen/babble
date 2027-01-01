@@ -379,7 +379,7 @@ error[E0201]: Type error: expected string?, got (x: int): int
 # skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.Thread
-def r: shared fn () = fn () -> ( )
+def r: shared fn threadsafe () = fn () -> ( )
 def holder = java.lang.Thread(r)
 assert(not same(holder, null))
 ```

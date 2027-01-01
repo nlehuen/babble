@@ -223,6 +223,22 @@ def Good = class () implements PureFn (
 Good().run()
 ```
 
+The same code reports a callback that Java may keep and run on another thread, while the callback shares state that only one thread may use: a captured variable that is reassigned, or whose type is not `Sync`. Capture a thread-safe object instead, such as an `AtomicInteger` or a `ConcurrentHashMap`, or state `threadsafe` in the type of a function that you pass on. Java methods that only run the callback before they return, such as `Optional.map`, accept any capture (`BIP054-D10`).
+
+### Failing example
+
+```babble fail=E0311
+def seen = list(1)
+def t = java.lang.Thread(fn io () -> (seen.add(2); null))
+```
+
+### Fixed example
+
+```babble ok
+def seen = java.util.concurrent.atomic.AtomicInteger(1)
+def t = java.lang.Thread(fn io () -> (seen.incrementAndGet(); null))
+```
+
 ## E0312: Invalid capability annotation or conversion
 
 A capability modifier (`unique`, `shared`, `mut`) was placed on an incompatible type or used in an invalid conversion.
