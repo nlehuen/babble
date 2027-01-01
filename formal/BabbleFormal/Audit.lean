@@ -58,6 +58,9 @@ import BabbleFormal
 #print axioms BabbleFormal.scoped_borrow_with_unconfined_global_races
 #print axioms BabbleFormal.shallow_unique_without_deep_unique_races
 #print axioms BabbleFormal.arbitrary_tree_reduce_eq_foldl
+#print axioms BabbleFormal.stridedPartition_disjoint
+#print axioms BabbleFormal.arrayPartition_disjoint
+#print axioms BabbleFormal.steppedAxis_injective
 #print axioms BabbleFormal.two_tree_topologies_agree
 #print axioms BabbleFormal.parallel_reduce_chunks_eq_foldl
 
