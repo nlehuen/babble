@@ -552,18 +552,18 @@ Completed [BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothr
 
 The milestones below sequence every remaining planned phase of the active BIPs in five waves, starting with `RM083` ([BIP108](03-in-progress/bip108_multidimensional-arrays-and-slices.md)). Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP. The remaining phases, by BIP:
 
-- **Drafts:** `BIP050-P1`–`P5`, `BIP072-P1`–`P3` (`BIP072-P3` tentative), `BIP105-P1`–`P3`.
-- **Decided:** `BIP093-P1`–`P6`, `BIP094-P1`–`P6`, `BIP097-P1`–`P5`, `BIP108-P1`, `BIP108-I2`, `BIP108-P3`–`P5`.
-- **In progress:** `BIP018-P1`, `BIP018-P2b`, `BIP018-P3`–`P4`, `BIP026-P2`–`P5`, `BIP032-P3`–`P4`, `BIP046-P1`, `BIP046-P3`, `BIP054-P2`–`P4`, `BIP070-P2`–`P6` (`BIP070-P6` optional).
+- **Drafts:** `BIP050-P1`–`P5`, `BIP072-P1`–`P3` (`BIP072-P3` tentative), `BIP105-P1`–`P3`, `BIP110-P1`–`P7`.
+- **Decided:** `BIP093-P1`–`P6`, `BIP094-P1`–`P6`, `BIP097-P1`–`P5`.
+- **In progress:** `BIP018-P1`, `BIP018-P2b`, `BIP018-P3`–`P4`, `BIP026-P2`–`P5`, `BIP032-P3`–`P4`, `BIP046-P1`, `BIP046-P3`, `BIP054-P2`–`P4`, `BIP070-P2`–`P6` (`BIP070-P6` optional), `BIP108-P1`, `BIP108-P3`–`P5`.
 
 Every milestone ends with `./src/tools/ci_gate.sh --full` green across all 11 `BatestEngine`s (`BIP067`: `interpreter-java-jvm`, `compiler-jvm-o0`/`-o1`/`-o2`, `compiler-wasm-o0`/`-o1`/`-o2`, `interpreter-babble-jvm-o2`, `interpreter-babble-wasm-o2`, `interpreter-lean`, and `verifier-lean`), plugin ITs, and standalone `examples/raytracer/pom.xml`, `examples/doom/pom.xml`, `examples/babblebabble/pom.xml`, `babble-llm/pom.xml`, and `babble-zstd/pom.xml`, `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `./formal/verify.sh`, `-format -check`, `mvn spotless:check`, the 7-scope `-Pbatest` coverage gate + `BatestEngineGate` support floors, and a byte-identical render of `examples/raytracer/assets/scene.ppm`. The exit criteria below list only what each milestone adds.
 
 ### Sequencing principles
 
 - **Order inside a wave is priority.** Waves group milestones by priority, not by dependency: a later one can start early when its prerequisites in the graph have landed. Priorities favour, in this order, soundness, unblocking other BIPs, finishing what is in progress, value to users, and low cost.
-- **Wave 1: shaped arrays and escape fuzzing (`RM083`, `RM079`).** `RM083` removes the two-integer `slice`, `sliceLen`, `fromUnique` and `fromArray` calls, so every tensor feature that lands before it adds code to migrate. `RM079` is mostly test and proof code. It runs alongside and looks for escapes while `RM083` changes the type system.
+- **Wave 1: shaped arrays and escape fuzzing (`RM083`, `RM079`).** `RM083` removes the two-integer `slice`, `sliceLen`, `fromUnique` and `fromArray` calls, so every tensor feature that lands before it adds code to migrate. Its self-hosted half comes first, because those calls cannot go until `babble-syntax` and `babblebabble` support the new ones. `RM079` is mostly test and proof code. It runs alongside and looks for escapes while `RM083` changes the type system.
 - **Wave 2: Java interop (`RM058`).** Java contracts build directly on the isolated `analysis.interop` package (`BIP098-I2`–`I3`). It comes after wave 1 because its questions are still open.
-- **Wave 3: language (`RM077`, `RM063`, `RM059`).** Each of them changes the grammar, so run one at a time.
+- **Wave 3: language (`RM084`, `RM085`, `RM077`, `RM063`, `RM059`).** Each of them changes the grammar, so run one at a time. `RM084` follows `RM083` because both change the type checkers and the ray tracer. `RM085` is separate so that the ray tracer does not wait for `decimal`.
 - **Wave 4: parallelism, GPU and browser (`RM076`, `RM080`, `RM066`, `RM067`).** These are mostly independent of the compiler work above, but `RM076` and the array lessons of `RM080` are best written after `RM083`. `BIP094-P1`–`P3` can be brought forward whenever something visible to users matters more.
 - **Wave 5: frontier JDK and native (`RM061`, `RM064`).** `RM061` waits for JDK 28, and `RM064` for stable interop and FFI contracts.
 - **Not scheduled:** `BIP105-P1`–`P3`, until its questions are settled, and `BIP018-P0` and `BIP018-P2`. `BIP074` replaced `BIP018-P0`, and `BIP018-I2a` with `BIP018-P2b` replaced `BIP018-P2`.
@@ -571,7 +571,7 @@ Every milestone ends with `./src/tools/ci_gate.sh --full` green across all 11 `B
 ```mermaid
 flowchart LR
     subgraph W1["Wave 1: Shaped Arrays & Fuzzing"]
-        RM083["RM083\nBIP108-P1..P5\nN-D Arrays & Slices"]
+        RM083["RM083\nBIP108-P1, P3..P5\nN-D Arrays & Slices"]
         RM079["RM079\nBIP032-P3, P4 + BIP046-P1, P3\nFuzzing & Lean Completion"]
   end
 
@@ -580,6 +580,8 @@ flowchart LR
   end
 
   subgraph W3["Wave 3: Language"]
+        RM084["RM084\nBIP110-P1..P4, P7\nUnits of Measure"]
+        RM085["RM085\nBIP110-P5, P6\nDecimal, Money & Time"]
         RM077["RM077\nBIP097-P1..P5\nAdjoint Objects"]
         RM063["RM063\nBIP026-P2..P5\nString Templates"]
         RM059["RM059\nBIP018-P1, P2b\nlazy/scoped & std/ffi/c"]
@@ -597,6 +599,8 @@ flowchart LR
         RM064["RM064\nBIP050-P1..P5\nNative Backend"]
     end
 
+        RM083 --> RM084
+        RM084 --> RM085
         RM059 --> RM061
     RM058 --> RM064
     RM059 --> RM064
@@ -611,9 +615,11 @@ flowchart LR
 
 | Wave  | Milestone |                 Slice                 |                 Remaining BIP work                 |                            Prerequisites                            |                                                           Notes                                                            |
 |-------|-----------|---------------------------------------|----------------------------------------------------|---------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| **1** | **RM083** | Multi-dimensional arrays & slices     | `BIP108-P1`, `BIP108-I2`, `BIP108-P3`–`P5`         | —                                                                   | **Next.** Every design question is settled. Makes `RM076` smaller.                                                         |
+| **1** | **RM083** | Multi-dimensional arrays & slices     | `BIP108-P1`, `BIP108-P3`–`P5`                      | —                                                                   | **Next.** In progress (`BIP108-I2` landed). Every design question is settled. Makes `RM076` smaller.                       |
 | **1** | **RM079** | Escape fuzzing & Lean core completion | `BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3` | —                                                                   | Runs alongside `RM083`. Closes `BIP032` and `BIP046`.                                                                      |
 | **2** | **RM058** | Java interop on the sound core        | `BIP054-P2`–`P4`                                   | — *(settle `BIP054-Q3` first)*                                      | Labels each Java fact verified or trusted, then gives unknown calls the strictest contract.                                |
+| **3** | **RM084** | Units of measure & ray tracer         | `BIP110-P1`–`P4`, `BIP110-P7`                      | `RM083` *(accept the proposed `BIP110` decisions first)*            | Units are checked, then erased. First applied to `examples/raytracer`.                                                     |
+| **3** | **RM085** | Exact decimals, money & time          | `BIP110-P5`, `BIP110-P6`                           | `RM084` for `BIP110-P6` *(settle `BIP110-Q8` first)*                | `BIP110-P5` does not depend on units.                                                                                      |
 | **3** | **RM077** | Adjoint objects                       | `BIP097-P1`–`P5`                                   | —                                                                   | A language change through every layer; `CoreMemberRegistry` and top-level `Type` records (`BIP098`) are ready.             |
 | **3** | **RM063** | String templates                      | `BIP026-P2`–`P5`                                   | — *(settle `BIP026-Q4`–`Q10`)*                                      | The parser half (`BIP015-I1`–`I5`) and top-level `Type` model (`BIP098-I1`) have landed.                                   |
 | **3** | **RM059** | `lazy`/`scoped` & `std/ffi/c`         | `BIP018-P1`, `BIP018-P2b`                          | —                                                                   | In progress (`BIP018-I2a` landed). Unblocks `RM061` and `RM064`.                                                           |
@@ -626,13 +632,18 @@ flowchart LR
 
 ---
 
-### RM083 — Multi-dimensional arrays & slices (`BIP108-P1`, `BIP108-I2`, `BIP108-P3`–`P5`)
+### RM083 — Multi-dimensional arrays & slices (`BIP108-P1`, `BIP108-P3`–`P5`)
 
-**Start here.** Deliver [BIP108](03-in-progress/bip108_multidimensional-arrays-and-slices.md): `array` and `slice` with shapes of any rank, strided views, and conversion to and from `tensor` without copying.
+**Start here.** Complete [BIP108](03-in-progress/bip108_multidimensional-arrays-and-slices.md): `array` and `slice` with shapes of any rank, strided views, and conversion to and from `tensor` without copying. `BIP108-I2` has landed with most of `BIP108-P1`: the interpreter, the JVM and WebAssembly support the new arrays and slices, but `babble-syntax` and `babblebabble` do not yet.
 
 - **Spans:** `BIP108`, `BIP020`, `BIP033`, `BIP043`, `BIP047`, `BIP053`, `BIP061`, `BIP067`, `BIP077`, `BIP078`, `BIP079`, `BIP086`, `BIP089`
 - **Depends on:** nothing remaining.
-- **Deliverables:** `BIP108-P1` (types, factories, `.at` and `.slice`, and removal of the old calls), `BIP108-I2` (runtime, interpreter, JVM, WebAssembly and matrix kernels on slices), `BIP108-P3` (scalar replacement, bounds checks and fusion), `BIP108-P4` (`std/parallel`, the Lean proof of disjoint views, `babble-syntax`, `babblebabble` and a `BIP032` round) and `BIP108-P5` (`babble-llm`, Doom and the ray tracer, and docs). The old calls may stay until `babble-syntax` and `babblebabble` support the new ones, but not beyond the milestone.
+- **Deliverables:**
+  - `BIP108-P4`, self-hosted part *(first)*: the new arrays and slices in `babble-syntax` and `babblebabble`, after making room in `cap_check.ba`, which is close to the 2,000-line limit.
+  - `BIP108-P1` *(remaining)*: removal of the old calls, once nothing needs them. They may not outlive the milestone.
+  - `BIP108-P3`: scalar replacement, bounds checks and fusion. It can run beside the self-hosted part.
+  - `BIP108-P4`, the rest: `std/parallel`, the Lean proof of disjoint views and a `BIP032` round.
+  - `BIP108-P5` *(last)*: `babble-llm`, Doom, the ray tracer and docs.
 - **Exit criteria:** matrix kernels agree bit for bit on every engine that supports them; no caller of the two-integer `slice`, `sliceLen`, `fromUnique` or `fromArray` is left.
 
 ### RM079 — Automated escape fuzzing & Lean core completion (`BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3`)
@@ -657,6 +668,26 @@ Complete [BIP054](03-in-progress/bip054_java-interop-on-a-sound-core.md) (`BIP05
 - **Deliverables:**
   - `BIP054-P2`, `BIP054-P3`, `BIP054-P4`: tier-labelled `VERIFIED`/`TRUSTED` contracts, top contract by default for unverified Java callees stated in `BIP053` capability and `BIP043` `Send`/`Sync`/`@THREADSAFE` terms (with `BIP062` `Diagnostic.notes()` surfacing why an unverified Java call widened effects/capabilities), and verification pockets (Babble-compiled classes in `babble.<path>.<stem>`, bytecode analysis, runtime boundary checks, curated axioms).
 - **Exit criteria:** `AxiomsTestCase` green; `-crib` `>= 90%` coverage and preemptive `BIP032` trials against the Java provider (`0` escapes) per phase; full CI gate and byte-identical `scene.ppm`.
+
+### RM084 — Units of measure & a dimensionally safe ray tracer (`BIP110-P1`–`P4`, `BIP110-P7`)
+
+Deliver the units of [BIP110](01-drafts/bip110_units-and-dimensions.md): numbers whose type carries a unit, checked and then erased, with the ray tracer as first user.
+
+- **Spans:** `BIP110`, `BIP011`, `BIP023`, `BIP032`, `BIP033`, `BIP035`, `BIP046`, `BIP047`, `BIP051`, `BIP079`, `BIP086`
+- **Depends on:** `RM083`, which changes the same type checkers and ray tracer files. The first part of `BIP110-P4` (rays of length 1) needs no units and can land at any time.
+- **Decision first:** accept or amend the decisions that `BIP110` still marks as proposed. `BIP110-Q8` concerns only `RM085`.
+- **Deliverables:** `BIP110-P1` (declarations, unit algebra, checking and erasure on every engine, after making room in `TypeAnnotations.java`), `BIP110-P2` (`std/units` and units in `std/math`), `BIP110-P3` (the self-hosted checker), `BIP110-P4` (the ray tracer and its playground copy) and `BIP110-P7` (Featherweight Babble, a `BIP032` round and the `babble-language` skill).
+- **Exit criteria:** mixing units is a compile-time error in both checkers; existing `hir` and `wat` goldens are unchanged; the reference images change once, for rays of length 1, and the unit migration leaves them byte-identical.
+
+### RM085 — Exact decimals, money & time (`BIP110-P5`, `BIP110-P6`)
+
+Complete [BIP110](01-drafts/bip110_units-and-dimensions.md) with an exact 34-digit `decimal`, currencies linked only by rates, and durations as `long of ns`.
+
+- **Spans:** `BIP110`, `BIP011`, `BIP025`, `BIP035`, `BIP051`, `BIP067`
+- **Depends on:** `RM084` for `BIP110-P6` (`std/units`). `BIP110-P5` has no prerequisite.
+- **Decision first:** `BIP110-Q8` (results beyond 34 digits) before `BIP110-P5`.
+- **Deliverables:** `BIP110-P5` (the `decimal` scalar on every engine, its literals, `std/decimal` and the self-hosted checker) and `BIP110-P6` (`std/money`, and the replacement of `Duration` in `std/time`, `std/net` and their callers).
+- **Exit criteria:** random `decimal` operations agree digit by digit between the JVM and portable Babble in every rounding mode; no use of `Duration` is left.
 
 ### RM077 — Adjoint objects for third-party classes (`BIP097-P1`–`P5`)
 
