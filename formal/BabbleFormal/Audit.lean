@@ -73,7 +73,7 @@ import BabbleFormal
 #print axioms BabbleFormal.cancel_monotonic_and_bounded_claims
 #print axioms BabbleFormal.nonatomic_post_cancel_claim_witness
 
--- 6. Core (Babble Core reference interpreter, BIP046-P3)
+-- 6. Core (Babble Core reference interpreter, BIP046-I3)
 #print axioms BabbleFormal.Core.wrap_inRange
 #print axioms BabbleFormal.Core.wrap_of_inRange
 #print axioms BabbleFormal.Core.wrap_add_wrap_left
@@ -88,7 +88,7 @@ import BabbleFormal
 #print axioms BabbleFormal.Core.Int'.floorMod_pos_range
 #print axioms BabbleFormal.Core.Int'.floorDiv_min_neg_one
 
--- 7. Featherweight (Featherweight Babble type safety and capabilities, BIP046-P3)
+-- 7. Featherweight (Featherweight Babble type safety and capabilities, BIP046-I3)
 #print axioms BabbleFormal.Featherweight.binOp_sigK
 #print axioms BabbleFormal.Featherweight.tc_sound
 #print axioms BabbleFormal.Featherweight.BinOp.apply_typed
@@ -226,6 +226,51 @@ import BabbleFormal
 #print axioms BabbleFormal.PipelineRules.fusion_imprecise
 #print axioms BabbleFormal.PipelineRules.map_filter_fusion_imprecise
 #print axioms BabbleFormal.PipelineRules.take_fusion_not_imprecise
+
+-- 10. SymbolicEffect (higher-order effect summaries, BIP046-I1)
+#print axioms BabbleFormal.Symbolic.instantiate_mono
+#print axioms BabbleFormal.Symbolic.instantiate_le_iff
+#print axioms BabbleFormal.Symbolic.instantiate_sound
+#print axioms BabbleFormal.Symbolic.instantiate_pure
+
+-- 11. CallContract (slot modes, callback sinks and return recipes, BIP046-I1)
+#print axioms BabbleFormal.SlotMode.join_assoc
+#print axioms BabbleFormal.SlotMode.join_comm
+#print axioms BabbleFormal.SlotMode.join_idem
+#print axioms BabbleFormal.SlotMode.le_unknown
+#print axioms BabbleFormal.SlotMode.ownAfter_mono
+#print axioms BabbleFormal.SlotMode.dispatch_sound
+#print axioms BabbleFormal.Sink.join_assoc
+#print axioms BabbleFormal.Recipe.join_assoc
+#print axioms BabbleFormal.Recipe.join_mentions
+
+-- 12. AliasHeap (static freeze check, BIP046-I1)
+#print axioms BabbleFormal.AliasHeap.isDeeplyUnique_ok
+#print axioms BabbleFormal.AliasHeap.notBorrowed_disjoint
+#print axioms BabbleFormal.AliasHeap.static_implies_deeplyUnique
+#print axioms BabbleFormal.AliasHeap.static_freeze_sound
+#print axioms BabbleFormal.AliasHeap.AHeap.le_join_left
+#print axioms BabbleFormal.AliasHeap.AHeap.join_least
+#print axioms BabbleFormal.AliasHeap.havoc_describes
+#print axioms BabbleFormal.AliasHeap.havoc_demotes
+
+-- 13. TypeVariance (covariance of generic types, BIP046-I1)
+#print axioms BabbleFormal.TypeVariance.subst_sub
+#print axioms BabbleFormal.TypeVariance.member_sound
+#print axioms BabbleFormal.TypeVariance.writable_sound
+#print axioms BabbleFormal.TypeVariance.mutable_invariant
+#print axioms BabbleFormal.TypeVariance.covariant_consistent
+
+-- 14. TypeAlgebra (core subtyping, packs, narrowing, BIP046-I1)
+#print axioms BabbleFormal.TypeAlgebra.Sub.trans
+#print axioms BabbleFormal.TypeAlgebra.Sub.sound
+#print axioms BabbleFormal.TypeAlgebra.Sub.antisymm
+#print axioms BabbleFormal.TypeAlgebra.den_expand
+#print axioms BabbleFormal.TypeAlgebra.pack_solution
+#print axioms BabbleFormal.TypeAlgebra.subtract_sound
+#print axioms BabbleFormal.TypeAlgebra.exhaustive
+#print axioms BabbleFormal.TypeAlgebra.narrow_sound
+#print axioms BabbleFormal.TypeAlgebra.join_bounds
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in
