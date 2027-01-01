@@ -72,6 +72,11 @@ public final class TypeAlgebra {
             return readOnly || node.kind == ClassShape.Kind.VALUE_CLASS;
         }
 
+        /** Whether a read-only {@code node} hands out mutable values of its type parameter. */
+        default boolean exposesMutableParam(TypeDescriptor node, int paramIndex) {
+            return false;
+        }
+
         default List<FunctionType> callableSignatures(Type from) {
             return null;
         }

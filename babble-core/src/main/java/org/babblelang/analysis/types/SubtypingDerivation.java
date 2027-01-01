@@ -288,7 +288,8 @@ final class SubtypingDerivation {
                             java.typeArgCapabilities(),
                             mode,
                             borrow,
-                            i -> env.isJavaParamCovariant(java.type(), i, borrow)));
+                            i -> env.isJavaParamCovariant(java.type(), i, borrow),
+                            i -> false));
         }
         if (projected != null) {
             return ID;
@@ -436,7 +437,8 @@ final class SubtypingDerivation {
                                 target.typeArgCapabilities(),
                                 mode,
                                 borrow,
-                                i -> env.isBabbleParamCovariant(target.descriptor(), i, borrow));
+                                i -> env.isBabbleParamCovariant(target.descriptor(), i, borrow),
+                                i -> env.exposesMutableParam(target.descriptor(), i));
         return argsOk && TensorTypeAlgebra.refinementsSatisfy(algebra, store, proj, target);
     }
 
@@ -477,7 +479,8 @@ final class SubtypingDerivation {
             List<Capability> supCaps,
             RelateMode outerMode,
             boolean borrow,
-            IntPredicate covariant) {
+            IntPredicate covariant,
+            IntPredicate exposesMutable) {
         for (int i = 0; i < supArgs.size(); i++) {
             boolean cov = outerMode == RelateMode.RUNTIME_EXACT || covariant.test(i);
             Type subArg = subArgs.get(i);
@@ -508,7 +511,11 @@ final class SubtypingDerivation {
                 }
             }
             RelateMode argMode = cov ? RelateMode.SUBTYPE : RelateMode.INVARIANT_ARG;
-            boolean nestedBorrow = cov && borrow && outerMode != RelateMode.RUNTIME_EXACT;
+            boolean nestedBorrow =
+                    cov
+                            && borrow
+                            && outerMode != RelateMode.RUNTIME_EXACT
+                            && !exposesMutable.test(i);
             if (rel(subArg, supArg, argMode, nestedBorrow, false) == null) {
                 return false;
             }

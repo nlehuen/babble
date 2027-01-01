@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntersectionType;
@@ -113,6 +114,94 @@ public final class TypeVariance {
         return isJavaParamCovariant(raw, paramIndex, readOnly, new HashSet<>(), new boolean[1]);
     }
 
+    /**
+     * Whether a read-only {@code node} still hands out, through a {@code mut} result or callback
+     * parameter, a value whose type mentions its type parameter: {@code class (def f: fn (): mut
+     * T)}. Its arguments must then relate as owned types, since the caller may write to them
+     * ({@code BIP046-I1}).
+     */
+    public boolean exposesMutableParam(TypeDescriptor node, int paramIndex) {
+        return exposesMutableParam(node, paramIndex, new HashSet<>());
+    }
+
+    private boolean exposesMutableParam(TypeDescriptor node, int paramIndex, Set<Key> visited) {
+        if (node == null || !visited.add(new Key(node, paramIndex, true))) {
+            return false;
+        }
+        List<TypeVar> typeParams = lookup.typeParameters(node);
+        if (paramIndex < 0 || paramIndex >= typeParams.size()) {
+            return false;
+        }
+        TypeVar tv = typeParams.get(paramIndex);
+        for (TypeDescriptor.Member m : node.members.values()) {
+            Type mt = lookup.memberType(node, m);
+            // A `mut` method cannot be called on a read-only receiver.
+            boolean unreachable =
+                    m.isMethod() && mt instanceof FunctionType fn && fn.effects().mutThis();
+            if (mt != null && !unreachable && exposesMutably(mt, tv, visited)) {
+                return true;
+            }
+        }
+        for (int i = 0; i < node.parents.size(); i++) {
+            Type parent = lookup.parentType(node, i);
+            if (parent != null && exposesMutably(parent, tv, visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean exposesMutably(Type t, TypeVar tv, Set<Key> visited) {
+        if (!mentionsTypeVar(t, tv)) {
+            return false;
+        }
+        return switch (t) {
+            case FunctionType fn -> {
+                Capability ret = fn.returnCapability();
+                if ((ret != null && ret.isMut() && mentionsTypeVar(fn.result(), tv))
+                        || exposesMutably(fn.result(), tv, visited)) {
+                    yield true;
+                }
+                for (CallableParam p : fn.parameters()) {
+                    if ((p.mut() && mentionsTypeVar(p.type(), tv))
+                            || exposesMutably(p.type(), tv, visited)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case Type.Overloaded ov -> anyExposes(ov.alternatives(), tv, visited);
+            case Type.Union u -> anyExposes(u.members(), tv, visited);
+            case IntersectionType inter -> anyExposes(inter.members(), tv, visited);
+            case Type.Array arr -> exposesMutably(arr.element(), tv, visited);
+            case Type.Slice sl -> exposesMutably(sl.element(), tv, visited);
+            case TupleType tup ->
+                    anyExposes(tup.elements().stream().map(TupleElem::type).toList(), tv, visited);
+            case JavaInstanceType ji -> anyExposes(ji.typeArguments(), tv, visited);
+            case InstanceType inst -> {
+                List<Type> args = inst.typeArguments();
+                for (int i = 0; i < args.size(); i++) {
+                    if (mentionsTypeVar(args.get(i), tv)
+                            && (exposesMutably(args.get(i), tv, visited)
+                                    || exposesMutableParam(inst.descriptor(), i, visited))) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            default -> false;
+        };
+    }
+
+    private boolean anyExposes(List<? extends Type> types, TypeVar tv, Set<Key> visited) {
+        for (Type t : types) {
+            if (exposesMutably(t, tv, visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isBabbleParamCovariant(
             TypeDescriptor node,
             int paramIndex,
@@ -125,8 +214,17 @@ public final class TypeVariance {
         if (!readOnly && node.kind != ClassShape.Kind.VALUE_CLASS) {
             return false;
         }
-        boolean effReadOnly = readOnly || node.kind == ClassShape.Kind.VALUE_CLASS;
-        Key key = new Key(node, paramIndex, effReadOnly);
+        return membersAllowCovariance(node, paramIndex, readOnly, active, hitCycle);
+    }
+
+    /** {@code node} is a {@code record} or is seen read-only. */
+    private boolean membersAllowCovariance(
+            TypeDescriptor node,
+            int paramIndex,
+            boolean readOnly,
+            Set<Key> active,
+            boolean[] hitCycle) {
+        Key key = new Key(node, paramIndex, readOnly);
         Boolean cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -143,7 +241,7 @@ public final class TypeVariance {
             } else {
                 TypeVar tv = typeParams.get(paramIndex);
                 for (TypeDescriptor.Member m : node.members.values()) {
-                    if (!memberAllowsCovariance(node, m, tv, effReadOnly, active, hitCycle)) {
+                    if (!memberAllowsCovariance(node, m, tv, readOnly, active, hitCycle)) {
                         result = false;
                         break;
                     }
@@ -151,7 +249,9 @@ public final class TypeVariance {
                 if (result) {
                     for (int i = 0; i < node.parents.size(); i++) {
                         Type pt = lookup.parentType(node, i);
-                        if (!isBabbleTypeCovariantIn(pt, tv, 1, effReadOnly, active, hitCycle)) {
+                        // A record redeclares the `mut` methods that reach its state, and the
+                        // loop above checks them; an inherited one holds nothing of type `tv`.
+                        if (!isBabbleTypeCovariantIn(pt, tv, 1, true, active, hitCycle)) {
                             result = false;
                             break;
                         }
@@ -188,7 +288,9 @@ public final class TypeVariance {
         if (member.isMutable() && !readOnly) {
             return false;
         }
-        return isBabbleTypeCovariantIn(mt, tv, 1, readOnly, active, hitCycle);
+        // A `mut` record gives out its `mut` fields as mutable, so they are not read-only.
+        boolean fieldReadOnly = readOnly || !member.capability.isMut();
+        return isBabbleTypeCovariantIn(mt, tv, 1, fieldReadOnly, active, hitCycle);
     }
 
     private boolean methodTypeAllowsCovariance(
@@ -205,8 +307,7 @@ public final class TypeVariance {
                     return false;
                 }
             }
-            boolean retReadOnly =
-                    readOnly && (fn.returnCapability() == null || fn.returnCapability().isConst());
+            boolean retReadOnly = fn.returnCapability() == null || fn.returnCapability().isConst();
             return isBabbleTypeCovariantIn(fn.result(), tv, 1, retReadOnly, active, hitCycle);
         }
         if (mt instanceof Type.Overloaded ov) {
@@ -313,7 +414,8 @@ public final class TypeVariance {
                                 inst.descriptor(), i, readOnly, active, hitCycle)) {
                     return false;
                 }
-                if (!isBabbleTypeCovariantIn(arg, tv, polarity, readOnly, active, hitCycle)) {
+                boolean argReadOnly = readOnly && !exposesMutableParam(inst.descriptor(), i);
+                if (!isBabbleTypeCovariantIn(arg, tv, polarity, argReadOnly, active, hitCycle)) {
                     return false;
                 }
             }
