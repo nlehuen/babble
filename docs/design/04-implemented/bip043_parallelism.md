@@ -76,7 +76,9 @@ export def renderRows = fn (
     par.map(
         0..<cam.imageHeight,
         fn (j: int): shared array of int -> (
-            freeze(cam.renderRowRgb(j, scene.world, seed))
+            def row = array of int (cam.imageWidth)
+            cam.renderRowRgb(j, scene.world, seed, row.asSliceMut())
+            freeze(row)
         ),
         threads: threads
     )
