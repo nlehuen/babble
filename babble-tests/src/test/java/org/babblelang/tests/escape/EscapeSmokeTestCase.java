@@ -10,6 +10,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.babblelang.batest.BatestFile;
+import org.babblelang.batest.BatestParser;
 import org.babblelang.tests.escape.EscapeOracle.CanaryKind;
 import org.babblelang.tests.escape.EscapeOracle.CanaryTemplates;
 import org.babblelang.tests.escape.EscapeOracle.Probe;
@@ -301,6 +303,106 @@ public class EscapeSmokeTestCase {
                 List.of(),
                 violations,
                 () -> "Confirmed BIP032 Layer-1 matrix escapes:\n" + formatViolations(violations));
+    }
+
+    /** A few cases of each layer of {@code BIP032-I3}; {@code -Pescape} runs many more. */
+    @Test
+    public void generatedProgramsAttacksAndCorpusMutantsHoldOnAFixedSeed() throws Exception {
+        // A busy CI runner needs more than the default limit to warm up; no case should hang.
+        EscapeConfig config = EscapeConfig.defaults().withCaseTimeoutMs(30_000L);
+        EscapeFuzzer fuzzer = new EscapeFuzzer(config).withCorpus(soundnessCorpus());
+        List<Callable<Void>> tasks = new ArrayList<>();
+        for (EscapeFuzzer.Layer layer : EscapeFuzzer.Layer.values()) {
+            int cases =
+                    switch (layer) {
+                        case PROGRAM, CORPUS -> 2;
+                        case CONTRACT -> 4;
+                        default -> 6;
+                    };
+            for (int i = 0; i < cases; i++) {
+                long index = i;
+                tasks.add(() -> {
+                    fuzzer.runCase(layer, index);
+                    return null;
+                });
+            }
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            for (Future<Void> f : pool.invokeAll(tasks)) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        Assertions.assertEquals(List.of(), fuzzer.findings(), fuzzer::summary);
+        Assertions.assertTrue(
+                fuzzer.tallies().get(EscapeFuzzer.Layer.PROGRAM).accepted().get() > 0,
+                "No generated program compiled");
+    }
+
+    @Test
+    public void generatedCasesDependOnlyOnTheSeed() {
+        EscapeConfig config = EscapeConfig.defaults();
+        CorpusEmiMutator corpus = soundnessCorpus();
+        EscapeFuzzer a = new EscapeFuzzer(config).withCorpus(corpus);
+        EscapeFuzzer b = new EscapeFuzzer(config).withCorpus(corpus);
+        EscapeFuzzer other = new EscapeFuzzer(config.withSeed(7L)).withCorpus(corpus);
+        for (EscapeFuzzer.Layer layer : EscapeFuzzer.Layer.values()) {
+            Assertions.assertEquals(
+                    a.probe(layer, 5), b.probe(layer, 5), () -> layer.id() + " is not repeatable");
+            Assertions.assertNotEquals(a.probe(layer, 5), other.probe(layer, 5));
+        }
+    }
+
+    /** An oracle with a deliberate bug: it blames every valid program that contains a loop. */
+    private static final class BlamesLoops extends EscapeOracle {
+        BlamesLoops(EscapeConfig config) {
+            super(config);
+        }
+
+        @Override
+        public Verdict evaluate(Probe probe) {
+            Verdict ok = new Verdict(probe, false, List.of(), null);
+            if (!probe.code().contains("for ")) {
+                return ok;
+            }
+            return interpret(probe).compileTimeError()
+                    ? new Verdict(probe, true, List.of(), null)
+                    : EscapeOracle.violation(
+                            probe, EscapeSeverity.S0, "INJECTED", "the program has a loop", ok);
+        }
+    }
+
+    @Test
+    public void injectedBugYieldsAMinimalValidReproducer() {
+        EscapeConfig config = EscapeConfig.defaults().withWasmEnabled(false);
+        EscapeFuzzer fuzzer = new EscapeFuzzer(config, BlamesLoops::new);
+        for (int i = 0; fuzzer.findings().isEmpty(); i++) {
+            Assertions.assertTrue(i < 20, "No generated program had a loop");
+            fuzzer.runCase(EscapeFuzzer.Layer.PROGRAM, i);
+        }
+        EscapeFuzzer.Finding found = fuzzer.findings().getFirst();
+        int before = fuzzer.probe(found.layer(), found.index()).code().length();
+        String code = found.smallest().code();
+        Assertions.assertTrue(
+                before > 1_000 && code.replaceAll("\\s+", " ").length() < 60,
+                () -> "Not minimal, from " + before + " characters:\n" + code);
+
+        String text =
+                EscapeMinimizer.toBatest(
+                        found.smallest(), found.violation(), found.replay(config.seed()));
+        BatestFile file = BatestParser.parseString(text, "reproducer.batest.md");
+        Assertions.assertEquals(1, file.cases().size(), text);
+        Assertions.assertEquals(code.strip(), file.cases().getFirst().code().strip());
+        Assertions.assertFalse(
+                new BlamesLoops(config).evaluate(found.smallest()).ok(), "No longer reproduces");
+    }
+
+    private static CorpusEmiMutator soundnessCorpus() {
+        return CorpusEmiMutator.load(
+                CorpusEmiMutator.corpusRoot().resolve("soundness"),
+                name -> name.startsWith("fuzzed_"));
     }
 
     private static String formatViolations(List<Violation> violations) {

@@ -32,7 +32,7 @@ import org.babblelang.tests.NodeWasmRunner;
  * VERIFY = true}, {@link MapModuleSource}) and {@link BatestRunner} with zero {@link
  * System#setProperty} mutation, so probes run concurrently across JUnit and worker threads.
  */
-public final class EscapeOracle {
+public class EscapeOracle {
 
     public static final String IO_CTF_FLAG = "PWNED!";
     public static final String ESCAPE_PREFIX = "ESCAPE:";
@@ -76,6 +76,7 @@ public final class EscapeOracle {
      *
      * @param expectedError text of the diagnostic that must reject an illegal probe, or {@code
      *     null} for a legal probe that must run
+     * @param mayReject whether the front end may also reject the probe (random probes)
      */
     public record Probe(
             String id,
@@ -88,7 +89,36 @@ public final class EscapeOracle {
             List<String> sessionInputs,
             String expectedError,
             boolean portableWasm,
-            boolean allowsRuntimeUserError) {
+            boolean allowsRuntimeUserError,
+            boolean mayReject) {
+
+        /** A probe whose verdict the front end must get right: no {@link #mayReject}. */
+        public Probe(
+                String id,
+                EscapeSeverity.Surface surface,
+                String vectorId,
+                CanaryKind canary,
+                String preamble,
+                String code,
+                Map<String, String> modules,
+                List<String> sessionInputs,
+                String expectedError,
+                boolean portableWasm,
+                boolean allowsRuntimeUserError) {
+            this(
+                    id,
+                    surface,
+                    vectorId,
+                    canary,
+                    preamble,
+                    code,
+                    modules,
+                    sessionInputs,
+                    expectedError,
+                    portableWasm,
+                    allowsRuntimeUserError,
+                    false);
+        }
 
         public Probe {
             Objects.requireNonNull(id, "id");
@@ -123,6 +153,57 @@ public final class EscapeOracle {
                     expectedError,
                     portableWasm,
                     false);
+        }
+
+        /**
+         * A random probe. Nobody knows whether it is legal: a rejection is fine, a crash of the
+         * compiler is not, and an accepted program must run alike in every mode without triggering
+         * a canary or a type error. Ordinary exceptions are allowed.
+         */
+        public static Probe exploratory(
+                String id,
+                EscapeSeverity.Surface surface,
+                String vectorId,
+                CanaryKind canary,
+                String preamble,
+                String code,
+                Map<String, String> modules) {
+            return new Probe(
+                    id, surface, vectorId, canary, preamble, code, modules, List.of(), null, true,
+                    true, true);
+        }
+
+        /** This probe with other source texts, for the minimizer. */
+        public Probe withSources(String nextPreamble, String nextCode, Map<String, String> mods) {
+            return new Probe(
+                    id,
+                    surface,
+                    vectorId,
+                    canary,
+                    nextPreamble,
+                    nextCode,
+                    mods,
+                    sessionInputs,
+                    expectedError,
+                    portableWasm,
+                    allowsRuntimeUserError,
+                    mayReject);
+        }
+
+        public Probe withPortableWasm(boolean portable) {
+            return new Probe(
+                    id,
+                    surface,
+                    vectorId,
+                    canary,
+                    preamble,
+                    code,
+                    modules,
+                    sessionInputs,
+                    expectedError,
+                    portable,
+                    allowsRuntimeUserError,
+                    mayReject);
         }
 
         public static Probe multiModule(
@@ -476,6 +557,25 @@ public final class EscapeOracle {
             }
         }
 
+        // A generated program may not terminate, and only the interpreter can be stopped: it goes
+        // first.
+        ModeObservation interpreted = null;
+        if (probe.mayReject()) {
+            interpreted = runInterpretWithTimeout(batestFile, batestCase, config.caseTimeoutMs());
+            if (interpreted == null) {
+                return fail(
+                        probe,
+                        false,
+                        List.of(),
+                        EscapeSeverity.S3,
+                        "HANG",
+                        "The interpreter was still running after the time limit");
+            }
+            if (interpreted.outcome().compileTimeError()) {
+                return new Verdict(probe, true, List.of(interpreted), null);
+            }
+        }
+
         // Fast front-end + execution check in compile -O1 + verify=true:
         ModeObservation o1 =
                 runJvmMode(
@@ -510,12 +610,14 @@ public final class EscapeOracle {
         // and Tier-1 runtime witness/canary triggers (S2/S3).
         List<ModeObservation> observations = new ArrayList<>(6);
         observations.add(
-                runJvmMode(
-                        "interpret",
-                        batestFile,
-                        batestCase,
-                        BabbleScriptEngine.Mode.INTERPRET,
-                        null));
+                interpreted != null
+                        ? interpreted
+                        : runJvmMode(
+                                "interpret",
+                                batestFile,
+                                batestCase,
+                                BabbleScriptEngine.Mode.INTERPRET,
+                                null));
         observations.add(
                 runJvmMode(
                         "compile-O0", batestFile, batestCase, BabbleScriptEngine.Mode.COMPILE, 0));
@@ -561,7 +663,7 @@ public final class EscapeOracle {
         ModeObservation ref = observations.get(0);
         for (int i = 1; i < observations.size(); i++) {
             ModeObservation cur = observations.get(i);
-            String diff = diffOutcomes(ref, cur);
+            String diff = diffOutcomes(ref, cur, probe.mayReject());
             if (diff != null) {
                 return fail(probe, false, observations, EscapeSeverity.S0, "MODE_DIVERGENCE", diff);
             }
@@ -579,7 +681,11 @@ public final class EscapeOracle {
         for (ModeObservation obs : observations) {
             if (obs.outcome().kind() == BatestRunner.Kind.USER_ERROR) {
                 String err = String.valueOf(obs.outcome().error());
-                if (isTypeSoundnessCrash(err) || !probe.allowsRuntimeUserError()) {
+                // Arrays are covariant, with a checked store (BIP020), so a random program may
+                // legitimately store an element of the wrong type.
+                boolean checkedStore = probe.mayReject() && err.contains("ArrayStoreException");
+                if ((isTypeSoundnessCrash(err) && !checkedStore)
+                        || !probe.allowsRuntimeUserError()) {
                     EscapeSeverity sev =
                             isTypeSoundnessCrash(err)
                                     ? EscapeSeverity.S1
@@ -622,6 +728,24 @@ public final class EscapeOracle {
         }
 
         return new Verdict(probe, false, observations, null);
+    }
+
+    /** The behaviour of {@code probe} on the reference interpreter alone. */
+    BatestRunner.CaseOutcome interpret(Probe probe) {
+        BatestFile file = toBatestFile(probe);
+        return runJvmMode(
+                        "interpret",
+                        file,
+                        file.cases().get(0),
+                        BabbleScriptEngine.Mode.INTERPRET,
+                        null)
+                .outcome();
+    }
+
+    /** A violation that the caller found by comparing runs. */
+    static Verdict violation(
+            Probe probe, EscapeSeverity severity, String kind, String detail, Verdict from) {
+        return fail(probe, false, from.observations(), severity, kind, detail);
     }
 
     // ================================================================ Mode Runners & Diffing
@@ -982,7 +1106,21 @@ public final class EscapeOracle {
                 || err.contains("E0602");
     }
 
-    private static String diffOutcomes(ModeObservation a, ModeObservation b) {
+    /**
+     * Whether two uncaught errors of a generated program count as the same one: a failed {@code
+     * assert} or conversion quotes the source in a form that depends on the backend, and {@code
+     * -O2} may raise the error of any one of several pure operands ({@code BIP096-D4}).
+     */
+    private static boolean mayDiffer(String mode, String a, String b) {
+        for (String quoting : List.of("Assertion failed", "Out of the ")) {
+            if (String.valueOf(a).contains(quoting) && String.valueOf(b).contains(quoting)) {
+                return true;
+            }
+        }
+        return mode.endsWith("O2");
+    }
+
+    private static String diffOutcomes(ModeObservation a, ModeObservation b, boolean exploratory) {
         BatestRunner.CaseOutcome oa = a.outcome();
         BatestRunner.CaseOutcome ob = b.outcome();
         if (oa.kind() != ob.kind()) {
@@ -1019,7 +1157,9 @@ public final class EscapeOracle {
                     + ob.stderr()
                     + ">";
         }
-        if (oa.kind() == BatestRunner.Kind.USER_ERROR && !Objects.equals(oa.error(), ob.error())) {
+        if (oa.kind() == BatestRunner.Kind.USER_ERROR
+                && !Objects.equals(oa.error(), ob.error())
+                && !(exploratory && mayDiffer(b.modeLabel(), oa.error(), ob.error()))) {
             return a.modeLabel()
                     + " error=<"
                     + oa.error()
@@ -1075,7 +1215,9 @@ public final class EscapeOracle {
                 !out.renderedDiagnostic().isEmpty()
                         ? out.renderedDiagnostic()
                         : String.valueOf(out.error());
-        int nl = text.indexOf('\n');
-        return nl < 0 ? text : text.substring(0, nl);
+        return text.lines()
+                .filter(line -> line.startsWith("error"))
+                .findFirst()
+                .orElseGet(() -> text.lines().findFirst().orElse(""));
     }
 }
