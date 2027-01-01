@@ -32,6 +32,20 @@ export def resolvePreset = fn (name: string): ModelPreset -> (
                 "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-8B-GGUF/resolve/main/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf"
             )
         )
+        case "gemma-4-26b" then (
+            ModelPreset(
+                "gemma-4-26b",
+                "gemma-4-26B_q4_0-it.gguf",
+                "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/gemma-4-26B_q4_0-it.gguf"
+            )
+        )
+        case "gemma-4-e4b" then (
+            ModelPreset(
+                "gemma-4-e4b",
+                "gemma-4-E4B-it-Q4_0.gguf",
+                "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf"
+            )
+        )
         case "mistral-5-nano" or "nemochonk-nano" then (
             ModelPreset(
                 "mistral-5-nano",
@@ -50,7 +64,8 @@ export def resolvePreset = fn (name: string): ModelPreset -> (
         else (
             throw exception(
                 "Unknown model preset: " + name +
-                    " (supported: deepseek-r1-8b, deepseek-r1-1.5b, mistral-5-nano, mistral-5-nano-q2)"
+                    " (supported: deepseek-r1-8b, deepseek-r1-1.5b, gemma-4-26b, gemma-4-e4b, " +
+                    "mistral-5-nano, mistral-5-nano-q2)"
             )
         )
 )

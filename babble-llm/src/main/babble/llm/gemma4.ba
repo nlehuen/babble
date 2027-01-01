@@ -1,0 +1,794 @@
+# Gemma 4 text inference (E2B, E4B, 12B, 31B, and the 26B A4B mixture of experts), after llama.cpp's
+# `src/models/gemma4.cpp`:
+#   - sliding-window and global attention layers with their own head widths, KV head counts and RoPE
+#   - QK-norm with learned weights, RMS-normalized values, and unscaled attention scores
+#   - last layers that read the KV cache of an earlier layer instead of their own (E2B, E4B)
+#   - per-layer token embeddings (E2B, E4B)
+#   - softmax-routed experts next to the dense FFN (26B A4B)
+#
+# One code path runs prompts and single tokens: activations are `[hiddenDim, B]` matrices, one column per token.
+
+def gpu = import("std/gpu")
+def io = import("std/io")
+def math = import("std/math")
+def par = import("std/parallel")
+def gguf = import("./gguf.ba")
+def kv = import("./kvcache.ba")
+def attn = import("./attention.ba")
+def gattn = import("./gpu_attn.ba")
+def mdl = import("./model.ba")
+
+# Gemma 4 does not divide attention scores by sqrt(headDim): the QK-norm weights set their scale.
+def ATTENTION_SCALE: float = 1.0f
+# Tokens that a sliding-window layer keeps beyond its window, so that a conversation can go back a little (`truncate`).
+def WINDOW_SLACK: int = 4096
+def GPU_BATCH_SIZE: int = 512
+
+export def Gemma4Config = record (
+    vocabSize: dim,
+    hiddenDim: dim,
+    numLayers: int,
+    numHeads: dim,
+    maxSeqLen: int,
+    slidingWindow: int,
+    slidingTheta: double,
+    globalTheta: double,
+    slidingHeadDim: int,
+    globalHeadDim: int,
+    isSliding: shared list of bool,
+    kvHeads: shared list of int,
+    ffnLengths: shared list of int,
+    numSharedKvLayers: int,
+    perLayerDim: dim,
+    numExperts: dim,
+    numExpertsUsed: dim,
+    expertFfnDim: dim,
+    rmsEps: float,
+    logitSoftcap: float
+) (
+    # The layer whose KV cache layer `l` reads: itself, or the last layer of its kind that has keys and values.
+    def kvSource = fn (l: int): int -> (
+        def withKv = this.numLayers - this.numSharedKvLayers
+        if l < withKv then (l) else (withKv - (if this.isSliding.at(l) then (2) else (1)))
+    )
+)
+
+# Routed experts of one layer. They run next to the dense FFN, on their own norms.
+export def MoeWeights = record (
+    hiddenDim: dim,
+    numExperts: dim,
+    expertFfnDim: dim,
+    # The `gate` matrix of expert `e` is at `gateStride * e`. Its `up` matrix is at `gateStride * e + gateStride - 1`, in
+    # `up`. The stride is 2 in files that merge the gate and up matrices, where `gate` and `up` are the same tensor.
+    gateStride: dim,
+    router: shared tensor of (float, numExperts, hiddenDim),
+    routerScale: shared tensor of (float, hiddenDim),
+    densePostNorm: shared tensor of (float, hiddenDim),
+    preNorm: shared tensor of (float, hiddenDim),
+    postNorm: shared tensor of (float, hiddenDim),
+    gate: shared tensor of (float, gateStride * numExperts, expertFfnDim, hiddenDim),
+    up: shared tensor of (float, gateStride * numExperts, expertFfnDim, hiddenDim),
+    down: shared tensor of (float, numExperts, hiddenDim, expertFfnDim),
+    outputScale: shared array of (float, numExperts)
+)
+
+# Mixes the per-layer embedding of a token into the residual stream at the end of a layer.
+export def PerLayerWeights = record (
+    hiddenDim: dim,
+    perLayerDim: dim,
+    gate: shared tensor of (float, perLayerDim, hiddenDim),
+    proj: shared tensor of (float, hiddenDim, perLayerDim),
+    postNorm: shared tensor of (float, hiddenDim)
+)
+
+export def Gemma4Layer = record (
+    hiddenDim: dim,
+    numHeads: dim,
+    numExperts: dim,
+    expertFfnDim: dim,
+    perLayerDim: dim,
+    # Widths that differ from layer to layer
+    numKvHeads: dim,
+    groupSize: dim,
+    headDim: dim,
+    ffnDim: dim,
+    isSliding: bool,
+    attnNorm: shared tensor of (float, hiddenDim),
+    wq: shared tensor of (float, numHeads * headDim, hiddenDim),
+    # `null` on layers that read the KV cache of an earlier layer
+    wk: shared tensor? of (float, numKvHeads * headDim, hiddenDim),
+    wv: shared tensor? of (float, numKvHeads * headDim, hiddenDim),
+    wo: shared tensor of (float, hiddenDim, numHeads * headDim),
+    qNorm: shared tensor of (float, headDim),
+    kNorm: shared tensor? of (float, headDim),
+    postAttnNorm: shared tensor of (float, hiddenDim),
+    ffnNorm: shared tensor of (float, hiddenDim),
+    wGate: shared tensor of (float, ffnDim, hiddenDim),
+    wUp: shared tensor of (float, ffnDim, hiddenDim),
+    wDown: shared tensor of (float, hiddenDim, ffnDim),
+    postFfnNorm: shared tensor of (float, hiddenDim),
+    moe: shared MoeWeights? of (hiddenDim = hiddenDim, numExperts = numExperts, expertFfnDim = expertFfnDim),
+    perLayer: shared PerLayerWeights? of (hiddenDim = hiddenDim, perLayerDim = perLayerDim),
+    outputScale: float
+) where numHeads == numKvHeads * groupSize
+
+# Token embeddings of every layer, `perLayerDim` values per token and layer.
+export def PerLayerEmbedding = record (
+    vocabSize: dim,
+    hiddenDim: dim,
+    perLayerDim: dim,
+    allDim: dim,
+    tokenEmbd: shared tensor of (float, vocabSize, allDim),
+    proj: shared tensor of (float, allDim, hiddenDim),
+    norm: shared tensor of (float, perLayerDim)
+)
+
+export def Gemma4Model = record (
+    config: Gemma4Config,
+    tokenEmbd: shared tensor of (float, config.vocabSize, config.hiddenDim),
+    outputNorm: shared tensor of (float, config.hiddenDim),
+    outputWeight: shared tensor of (float, config.vocabSize, config.hiddenDim),
+    perLayerEmbd: shared PerLayerEmbedding? of (vocabSize = config.vocabSize, hiddenDim = config.hiddenDim, perLayerDim = config.perLayerDim),
+    slidingInvFreq: shared array of double,
+    globalInvFreq: shared array of double,
+    gpuActive: bool,
+    layers: shared list of (Gemma4Layer of (
+        hiddenDim = config.hiddenDim,
+        numHeads = config.numHeads,
+        numExperts = config.numExperts,
+        expertFfnDim = config.expertFfnDim,
+        perLayerDim = config.perLayerDim
+    ))
+)
+
+# The KV caches of a conversation and the number of tokens in them.
+export def Gemma4State = class (
+    private def slidingWindow: int,
+    private def sliding: shared list of bool,
+    private def windowSlack: int,
+    def caches: mut list of (mut kv.LayerKvCache)
+) (
+    var count: int = 0
+
+    def reset = fn mut (): void -> (
+        for c in this.caches do (c.reset())
+        this.count = 0
+    )
+
+    # Whether `truncate(newCount)` leaves every sliding-window layer a full window of earlier tokens.
+    def canTruncate = fn (newCount: int): bool -> (
+        if newCount < 0 or newCount > this.count then (return false)
+        for l in 0..<this.caches.size() do (
+            def c = this.caches.at(l)
+            if c.count > 0 and c.base > math.max(0, newCount - this.slidingWindow + 1) then (return false)
+        )
+        true
+    )
+
+    # Goes back to the first `newCount` tokens.
+    def truncate = fn mut (newCount: int): void -> (
+        for c in this.caches do (if c.count > 0 then (c.truncate(newCount)))
+        this.count = newCount
+    )
+
+    # Frees the tokens that no sliding-window layer can see any more, in layers that have more than `slack` of them.
+    def dropOld = fn mut (slack: int = this.windowSlack): void -> (
+        # One more page, so that a prompt that differs in its last few tokens can reuse the rest.
+        def first = this.count - this.slidingWindow - kv.KV_PAGE_SIZE
+        for l in 0..<this.caches.size() do (
+            def c = this.caches.at(l)
+            if this.sliding.at(l) and c.count > 0 and first - c.base > slack then (c.dropBefore(first))
+        )
+    )
+)
+
+export def readConfig = fn (meta: gguf.GgufMeta): Gemma4Config -> (
+    def p = gguf.metaString(meta, "general.architecture", "gemma4") + "."
+    def numLayers = gguf.metaInt(meta, p + "block_count", 0)
+    def numHeads = gguf.metaInt(meta, p + "attention.head_count", 1)
+    def hiddenDim = gguf.metaInt(meta, p + "embedding_length", 0)
+    def globalHeadDim = gguf.metaInt(meta, p + "attention.key_length", hiddenDim // numHeads)
+    def sliding = list of bool ()
+    def pattern = gguf.metaIntArray(meta, p + "attention.sliding_window_pattern", numLayers, 0)
+    if pattern.size() < numLayers then (
+        throw exception("Gemma 4 sliding_window_pattern has " + pattern.size() + " entries for " + numLayers + " layers")
+    )
+    for l in 0..<numLayers do (sliding.add(pattern.at(l) != 0))
+    def globalTheta = gguf.metaFloat(meta, p + "rope.freq_base", 1000000.0)
+    Gemma4Config(
+        gguf.trailingDim(meta, "token_embd.weight", 1),
+        hiddenDim as dim,
+        numLayers,
+        numHeads as dim,
+        gguf.metaInt(meta, p + "context_length", 131072),
+        gguf.metaInt(meta, p + "attention.sliding_window", 0),
+        gguf.metaFloat(meta, p + "rope.freq_base_swa", 10000.0),
+        globalTheta,
+        gguf.metaInt(meta, p + "attention.key_length_swa", globalHeadDim),
+        globalHeadDim,
+        freeze(sliding),
+        gguf.metaIntArray(meta, p + "attention.head_count_kv", numLayers, numHeads),
+        gguf.metaIntArray(meta, p + "feed_forward_length", numLayers, 0),
+        gguf.metaInt(meta, p + "attention.shared_kv_layers", 0),
+        gguf.metaInt(meta, p + "embedding_length_per_layer_input", 0) as dim,
+        gguf.metaInt(meta, p + "expert_count", 0) as dim,
+        gguf.metaInt(meta, p + "expert_used_count", 0) as dim,
+        gguf.metaIntArray(meta, p + "expert_feed_forward_length", 1, 0).at(0) as dim,
+        float(gguf.metaFloat(meta, p + "attention.layer_norm_rms_epsilon", 1.0e-6)),
+        float(gguf.metaFloat(meta, p + "final_logit_softcapping", 0.0))
+    )
+)
+
+def loadMoe = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    p: string,
+    hiddenDim: dim,
+    numExperts: dim,
+    expertFfnDim: dim
+): shared MoeWeights? of (hiddenDim = hiddenDim, numExperts = numExperts, expertFfnDim = expertFfnDim) -> (
+    if not meta.tensors.containsKey(p + "ffn_gate_inp.weight") then (return null)
+    def merged = meta.tensors.containsKey(p + "ffn_gate_up_exps.weight")
+    def gateStride: dim = (if merged then (2) else (1)) as dim
+    def gateSlots: dim = (gateStride * numExperts) as dim
+    def gate = (if merged then (
+        gguf.load3DSplit(region, meta, p + "ffn_gate_up_exps.weight", gateSlots, expertFfnDim, hiddenDim, 2)
+    ) else (
+        gguf.load3D(region, meta, p + "ffn_gate_exps.weight", gateSlots, expertFfnDim, hiddenDim)
+    )) as shared tensor of (float, gateStride * numExperts, expertFfnDim, hiddenDim)
+    def up = if merged then (gate) else (
+        gguf.load3D(region, meta, p + "ffn_up_exps.weight", gateSlots, expertFfnDim, hiddenDim) as shared tensor of (float, gateStride * numExperts, expertFfnDim, hiddenDim)
+    )
+    def scales = gguf.load1DOpt(region, meta, p + "ffn_down_exps.scale", numExperts)
+    def outputScale = array of float (numExperts)
+    outputScale.fill(1.0f)
+    if scales != null then (scales.contiguous().copyTo(outputScale.asSliceMut()))
+    MoeWeights(
+        hiddenDim,
+        numExperts,
+        expertFfnDim,
+        gateStride,
+        gguf.load2D(region, meta, p + "ffn_gate_inp.weight", numExperts, hiddenDim),
+        mdl.load1DDense(region, meta, p + "ffn_gate_inp.scale", hiddenDim),
+        mdl.load1DDense(region, meta, p + "post_ffw_norm_1.weight", hiddenDim),
+        mdl.load1DDense(region, meta, p + "pre_ffw_norm_2.weight", hiddenDim),
+        mdl.load1DDense(region, meta, p + "post_ffw_norm_2.weight", hiddenDim),
+        gate,
+        up,
+        gguf.load3D(region, meta, p + "ffn_down_exps.weight", numExperts, hiddenDim, expertFfnDim),
+        freeze(outputScale)
+    )
+)
+
+export def loadWeights = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    cfg: Gemma4Config
+): Gemma4Model -> (
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight", cfg.vocabSize, cfg.hiddenDim)
+    def outputWeight = if meta.tensors.containsKey("output.weight") then (
+        gguf.load2D(region, meta, "output.weight", cfg.vocabSize, cfg.hiddenDim)
+    ) else (tokenEmbd)
+    def factorsLen: dim = if meta.tensors.containsKey("rope_freqs.weight") then (
+        gguf.trailingDim(meta, "rope_freqs.weight", 0)
+    ) else (0)
+    def ropeFactors = mdl.load1DDenseOpt(region, meta, "rope_freqs.weight", factorsLen)
+    def noFactors: shared tensor? of (float, factorsLen) = null
+
+    def perLayerEmbd = if cfg.perLayerDim > 0 then (
+        def allDim: dim = (cfg.perLayerDim * cfg.numLayers) as dim
+        PerLayerEmbedding(
+            cfg.vocabSize,
+            cfg.hiddenDim,
+            cfg.perLayerDim,
+            allDim,
+            gguf.load2D(region, meta, "per_layer_token_embd.weight", cfg.vocabSize, allDim),
+            gguf.load2D(region, meta, "per_layer_model_proj.weight", allDim, cfg.hiddenDim),
+            mdl.load1DDense(region, meta, "per_layer_proj_norm.weight", cfg.perLayerDim)
+        )
+    ) else (null)
+
+    def layers = list of (Gemma4Layer of (
+        hiddenDim = cfg.hiddenDim,
+        numHeads = cfg.numHeads,
+        numExperts = cfg.numExperts,
+        expertFfnDim = cfg.expertFfnDim,
+        perLayerDim = cfg.perLayerDim
+    )) ()
+    for l in 0..<cfg.numLayers do (
+        def p = "blk." + string(l) + "."
+        if meta.tensors.containsKey(p + "attn_qkv.weight") then (
+            throw exception("GGUF files with merged attention tensors (attn_qkv) are not supported")
+        )
+        def isSliding = cfg.isSliding.at(l)
+        def hasKv = cfg.kvSource(l) == l
+        def headDim: dim = (if isSliding then (cfg.slidingHeadDim) else (cfg.globalHeadDim)) as dim
+        def numKvHeads: dim = cfg.kvHeads.at(l) as dim
+        def ffnDim: dim = cfg.ffnLengths.at(l) as dim
+        def qDim: dim = (cfg.numHeads * headDim) as dim
+        def kvDim: dim = (numKvHeads * headDim) as dim
+        def hasValues = meta.tensors.containsKey(p + "attn_v.weight")
+        def scale = mdl.load1DDenseOpt(region, meta, p + "layer_output_scale.weight", 1)
+        layers.add(Gemma4Layer(
+            cfg.hiddenDim,
+            cfg.numHeads,
+            cfg.numExperts,
+            cfg.expertFfnDim,
+            cfg.perLayerDim,
+            numKvHeads,
+            (cfg.numHeads // numKvHeads) as dim,
+            headDim,
+            ffnDim,
+            isSliding,
+            mdl.load1DDense(region, meta, p + "attn_norm.weight", cfg.hiddenDim),
+            gguf.load2D(region, meta, p + "attn_q.weight", qDim, cfg.hiddenDim) as shared tensor of (float, cfg.numHeads * headDim, cfg.hiddenDim),
+            (if hasKv then (
+                gguf.load2D(region, meta, p + "attn_k.weight", kvDim, cfg.hiddenDim)
+            ) else (null)) as shared tensor? of (float, numKvHeads * headDim, cfg.hiddenDim),
+            (if hasKv then (
+                # Some files leave out values that are the same as the keys.
+                gguf.load2D(region, meta, p + (if hasValues then ("attn_v.weight") else ("attn_k.weight")), kvDim, cfg.hiddenDim)
+            ) else (null)) as shared tensor? of (float, numKvHeads * headDim, cfg.hiddenDim),
+            gguf.load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, qDim) as shared tensor of (float, cfg.hiddenDim, cfg.numHeads * headDim),
+            mdl.load1DDense(region, meta, p + "attn_q_norm.weight", headDim),
+            if hasKv then (mdl.load1DDense(region, meta, p + "attn_k_norm.weight", headDim)) else (null),
+            mdl.load1DDense(region, meta, p + "post_attention_norm.weight", cfg.hiddenDim),
+            mdl.load1DDense(region, meta, p + "ffn_norm.weight", cfg.hiddenDim),
+            gguf.load2D(region, meta, p + "ffn_gate.weight", ffnDim, cfg.hiddenDim),
+            gguf.load2D(region, meta, p + "ffn_up.weight", ffnDim, cfg.hiddenDim),
+            gguf.load2D(region, meta, p + "ffn_down.weight", cfg.hiddenDim, ffnDim),
+            mdl.load1DDense(region, meta, p + "post_ffw_norm.weight", cfg.hiddenDim),
+            loadMoe(region, meta, p, cfg.hiddenDim, cfg.numExperts, cfg.expertFfnDim),
+            if cfg.perLayerDim > 0 then (
+                PerLayerWeights(
+                    cfg.hiddenDim,
+                    cfg.perLayerDim,
+                    gguf.load2D(region, meta, p + "inp_gate.weight", cfg.perLayerDim, cfg.hiddenDim),
+                    gguf.load2D(region, meta, p + "proj.weight", cfg.hiddenDim, cfg.perLayerDim),
+                    mdl.load1DDense(region, meta, p + "post_norm.weight", cfg.hiddenDim)
+                )
+            ) else (null),
+            if scale != null then (scale.get(0)) else (1.0f)
+        ))
+    )
+    Gemma4Model(
+        cfg,
+        tokenEmbd,
+        mdl.load1DDense(region, meta, "output_norm.weight", cfg.hiddenDim),
+        outputWeight,
+        perLayerEmbd,
+        mdl.buildInvFreq(cfg.slidingHeadDim, cfg.slidingTheta, noFactors),
+        mdl.buildInvFreq(cfg.globalHeadDim, cfg.globalTheta, ropeFactors),
+        gpu.isAvailable(),
+        freeze(layers)
+    )
+)
+
+# The most tokens that a layer keeps in its KV cache.
+def cacheLength = fn (cfg: Gemma4Config, isSliding: bool, maxSeq: int, windowSlack: int): int -> (
+    if isSliding then (math.min(maxSeq, cfg.slidingWindow + windowSlack + 2 * kv.KV_PAGE_SIZE + GPU_BATCH_SIZE)) else (maxSeq)
+)
+
+# Empty KV caches for conversations of up to `maxSeq` tokens. Caches grow with the conversation. Sliding-window layers
+# keep up to `windowSlack` tokens beyond their window.
+export def allocateState = fn (model: Gemma4Model, maxSeq: int, windowSlack: int = WINDOW_SLACK): mut shared Gemma4State -> (
+    def cfg = model.config
+    def caches = list of (mut kv.LayerKvCache) ()
+    for lw in model.layers do (
+        caches.add(kv.LayerKvCache(lw.numKvHeads, lw.headDim, cacheLength(cfg, lw.isSliding, maxSeq, windowSlack)))
+    )
+    Gemma4State(cfg.slidingWindow, cfg.isSliding, windowSlack, caches)
+)
+
+# The Java heap, in bytes, that the KV caches of the layers outside the GPU take after `maxSeq` tokens.
+export def heapForCaches = fn (model: Gemma4Model, maxSeq: int, gpuLayers: int): long -> (
+    var bytes = 0L
+    for l in layersOnGpu(model, gpuLayers)..<model.config.numLayers do (
+        def lw = model.layers.at(l)
+        if model.config.kvSource(l) == l then (
+            bytes = bytes + 8L * long(lw.numKvHeads * lw.headDim) * long(cacheLength(model.config, lw.isSliding, maxSeq, WINDOW_SLACK))
+        )
+    )
+    bytes
+)
+
+def layersOnGpu = fn (model: Gemma4Model, gpuLayers: int): int -> (
+    if not model.gpuActive then (0) else if gpuLayers < 0 then (model.config.numLayers) else (math.min(gpuLayers, model.config.numLayers))
+)
+
+def rmsNormOnly = fn threadsafe (head: mut slice of float, eps: float): void -> (
+    def meanSq = head.dot(head) / float(head.size())
+    head.scale(float(math.rsqrt(double(meanSq) + double(eps))))
+)
+
+# RoPE angles of the batch for one kind of layer.
+def CpuRope = record (
+    rows: dim,
+    half: dim,
+    cos: shared array of (float, rows, half),
+    sin: shared array of (float, rows, half)
+)
+
+def cpuRopeFor = fn (startPos: int, rows: dim, invFreq: shared array of double): CpuRope of (rows = rows) -> (
+    def half: dim = invFreq.size()
+    def (cos, sin) = mdl.buildBatchTrigTables(startPos, rows, half, invFreq)
+    CpuRope(rows, half, cos, sin)
+)
+
+# What the GPU attention of one kind of layer needs for a batch. Positions count from the first token in the cache.
+def GpuAttnInputs = record (
+    rows: dim,
+    numKvHeads: dim,
+    groupSize: dim,
+    headDim: dim,
+    kvStart: dim,
+    kvEnd: dim,
+    perm: shared tensor of (float, headDim, headDim),
+    cos: shared tensor of (float, rows, headDim),
+    sin: shared tensor of (float, rows, headDim),
+    # `null` for single tokens, which see every key from `kvStart` on
+    mask: shared tensor? of (float, numKvHeads, rows * groupSize, kvEnd - kvStart)
+)
+
+def gpuInputsFor = fn (
+    model: Gemma4Model,
+    lw: Gemma4Layer,
+    base: int,
+    startPos: int,
+    rows: dim
+): GpuAttnInputs of (rows = rows) -> (
+    def win = if lw.isSliding then (model.config.slidingWindow) else (0)
+    def first = startPos - base
+    def kvEnd: dim = (first + rows) as dim
+    def kvStart: dim = (if win > 0 then (math.max(0, first - win + 1)) else (0)) as dim
+    def invFreq = if lw.isSliding then (model.slidingInvFreq) else (model.globalInvFreq)
+    def (cos, sin) = gattn.buildRopeTrigTables(startPos, rows, lw.headDim, invFreq, false)
+    def mask = if rows > 1 then (
+        gattn.buildPrefillMask(first, rows, kvStart, kvEnd, lw.numKvHeads, lw.groupSize, win)
+    ) else (null)
+    GpuAttnInputs(
+        rows, lw.numKvHeads, lw.groupSize, lw.headDim, kvStart, kvEnd, gattn.buildRopePerm(lw.headDim, false), cos, sin, mask,
+    )
+)
+
+# Attention in `java.base` loops over the paged KV cache. Returns the concatenated heads, `[numHeads * headDim, B]`.
+def attendCpu of (B: dim) = fn (
+    model: Gemma4Model,
+    lw: Gemma4Layer of (hiddenDim = model.config.hiddenDim),
+    x: shared tensor of (float, model.config.hiddenDim, B),
+    startPos: int,
+    rope: CpuRope of (rows = B),
+    cacheIn: mut kv.LayerKvCache
+): shared tensor of (float, lw.numHeads * lw.headDim, B) -> (
+    def nHeads = lw.numHeads
+    def nKv = lw.numKvHeads
+    def hDim = lw.headDim
+    def eps = model.config.rmsEps
+    def qNorm = lw.qNorm
+    def cache = cacheIn as mut kv.LayerKvCache of (numKvHeads = lw.numKvHeads, headDim = lw.headDim)
+
+    def qMat = lw.wq.matmul(x)
+    def queries = array of float (B, nHeads, hDim)
+    par.forEachSliceMut(queries, fn threadsafe (m, heads: mut slice of (float, nHeads, hDim)) -> (
+        for h in 0..<nHeads do (
+            def head = heads.sliceMut(h, _)
+            for d in 0..<hDim do (head.at(d) = qMat.get(h * hDim + d, m))
+            mdl.applyHeadRmsNorm(head, qNorm, eps, false)
+            mdl.rotateHeadDispatch(head, rope.cos.slice(m, _), rope.sin.slice(m, _), false)
+        )
+    ), threads: if B == 1 then (1) else (0))
+
+    def wk = lw.wk
+    def wv = lw.wv
+    def kNorm = lw.kNorm
+    if wk != null and wv != null and kNorm != null then (
+        def kMat = wk.matmul(x)
+        def vMat = wv.matmul(x)
+        def keys = array of float (B, nKv, hDim)
+        def values = array of float (B, nKv, hDim)
+        par.forEachSliceMut(keys, values, fn threadsafe (m, ks: mut slice of (float, nKv, hDim), vs: mut slice of (float, nKv, hDim)) -> (
+            for h in 0..<nKv do (
+                def key = ks.sliceMut(h, _)
+                def value = vs.sliceMut(h, _)
+                for d in 0..<hDim do (
+                    key.at(d) = kMat.get(h * hDim + d, m)
+                    value.at(d) = vMat.get(h * hDim + d, m)
+                )
+                mdl.applyHeadRmsNorm(key, kNorm, eps, false)
+                mdl.rotateHeadDispatch(key, rope.cos.slice(m, _), rope.sin.slice(m, _), false)
+                rmsNormOnly(value, eps)
+            )
+        ), threads: if B == 1 then (1) else (0))
+        for m in 0..<B do (
+            def pos = startPos + m
+            def slot = pos % kv.KV_PAGE_SIZE
+            for h in 0..<nKv do (
+                keys.slice(m, h, _).copyTo(cache.kTails.at(h).sliceMut(slot, _))
+                values.slice(m, h, _).copyTo(cache.vTails.at(h).sliceMut(slot, _))
+            )
+            cache.count = pos + 1
+            if cache.count % kv.KV_PAGE_SIZE == 0 then (cache.commitFullPage())
+        )
+    )
+
+    def win = if lw.isSliding then (model.config.slidingWindow) else (0)
+    if B == 1 then (
+        def first = if win > 0 then (math.max(0, startPos - win + 1)) else (0)
+        def out = attn.computeLayerAttention(queries.slice(0, _, _), cache, first, startPos, lw.groupSize, ATTENTION_SCALE)
+        def heads: shared tensor of (float, nHeads, hDim) = freeze(out)
+        return heads.reshape of (nHeads * hDim, 1) () as shared tensor of (float, lw.numHeads * lw.headDim, B)
+    )
+    def out = attn.computePrefillAttention(queries.asSlice(), cache, startPos, lw.groupSize, win, ATTENTION_SCALE)
+    def heads: shared tensor of (float, nHeads, hDim, B) = freeze(out)
+    heads.reshape of (nHeads * hDim, B) () as shared tensor of (float, lw.numHeads * lw.headDim, B)
+)
+
+def groupHeads of (B: dim, H: dim, D: dim) = fn (
+    heads: shared tensor of (float, B, H, D),
+    kvHeads: dim,
+    groupSize: dim
+): shared tensor of (float, B, kvHeads * groupSize, D) -> (
+    heads as shared tensor of (float, B, kvHeads * groupSize, D)
+)
+
+# The same in VRAM, without a readback.
+def attendGpu of (B: dim) = fn (
+    model: Gemma4Model,
+    lw: Gemma4Layer of (hiddenDim = model.config.hiddenDim),
+    x: shared tensor of (float, model.config.hiddenDim, B),
+    startPos: int,
+    inputsIn: GpuAttnInputs of (rows = B),
+    cacheIn: mut kv.LayerKvCache
+): shared tensor of (float, lw.numHeads * lw.headDim, B) -> (
+    def nKv = lw.numKvHeads
+    def hDim = lw.headDim
+    def eps = model.config.rmsEps
+    def cache = cacheIn as mut kv.LayerKvCache of (numKvHeads = lw.numKvHeads, headDim = lw.headDim)
+    def inputs = inputsIn as GpuAttnInputs of (rows = B, numKvHeads = lw.numKvHeads, groupSize = lw.groupSize, headDim = lw.headDim)
+
+    def wk = lw.wk
+    def wv = lw.wv
+    def kNorm = lw.kNorm
+    if wk != null and wv != null and kNorm != null then (
+        def kFlat = wk.matmul(x).transpose(0, 1).contiguous().reshape of (B * nKv, hDim) ()
+        def vFlat = wv.matmul(x).transpose(0, 1).contiguous().reshape of (B * nKv, hDim) ()
+        def kHeads = gattn.applyHeadNorm(kFlat, kNorm, eps, false)
+        def kRot = gattn.applyRopePrefill(kHeads.reshape of (B, nKv, hDim) (), inputs.perm, inputs.cos, inputs.sin)
+        def inv = ((vFlat * vFlat).mean(1, true) + eps).rsqrt()
+        def vHeads = vFlat * inv.broadcast of (B * nKv, hDim) ()
+        cache.appendGpu(startPos, kRot, vHeads.reshape of (B, nKv, hDim) ())
+    )
+    def qFlat = lw.wq.matmul(x).transpose(0, 1).contiguous().reshape of (B * lw.numHeads, hDim) ()
+    def qHeads = gattn.applyHeadNorm(qFlat, lw.qNorm, eps, false)
+    def qRot = gattn.applyRopePrefill(qHeads.reshape of (B, lw.numHeads, hDim) (), inputs.perm, inputs.cos, inputs.sin)
+
+    def grouped = groupHeads(qRot, lw.numKvHeads, lw.groupSize)
+    def buffers = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
+    def mask = inputs.mask
+    if mask == null then (
+        def heads: shared tensor of (float, nKv, lw.groupSize, hDim) =
+            buffers.attendDecode(lw.groupSize, grouped.slice(0, _, _), inputs.kvStart, inputs.kvEnd, ATTENTION_SCALE)
+        return heads.reshape of (nKv * lw.groupSize * hDim, 1) () as shared tensor of (float, lw.numHeads * lw.headDim, B)
+    )
+    buffers
+        .attendPrefill(lw.groupSize, grouped, inputs.kvStart, inputs.kvEnd, mask, ATTENTION_SCALE)
+        .reshape of (nKv * (lw.groupSize * hDim), B) () as shared tensor of (float, lw.numHeads * lw.headDim, B)
+)
+
+# The best `used` experts of each token and their weights: a softmax over the selected experts, times the expert's own
+# output scale.
+def routeExperts of (E: dim, B: dim) = fn (
+    logits: array of (float, E, B),
+    outputScale: shared array of (float, E),
+    used: dim
+): tuple of (shared array of (int, used, B), shared array of (float, used, B)) -> (
+    def ids = array of int (used, B)
+    def weights = array of float (used, B)
+    def best = array of float (used)
+    for m in 0..<B do (
+        var found = 0
+        for e in 0..<E do (
+            def score = logits.at(e, m)
+            if found < used or score > best.at(used - 1) then (
+                if found < used then (found = found + 1)
+                var k = found - 1
+                while k > 0 and score > best.at(k - 1) do (
+                    best.at(k) = best.at(k - 1)
+                    ids.at(k, m) = ids.at(k - 1, m)
+                    k = k - 1
+                )
+                best.at(k) = score
+                ids.at(k, m) = e
+            )
+        )
+        var sum = 0.0f
+        for k in 0..<used do (
+            def w = float(math.exp(double(best.at(k) - best.at(0))))
+            weights.at(k, m) = w
+            sum = sum + w
+        )
+        for k in 0..<used do (weights.at(k, m) = weights.at(k, m) / sum * outputScale.at(ids.at(k, m)))
+    )
+    tuple(freeze(ids), freeze(weights))
+)
+
+def runExperts of (D: dim, B: dim) = fn (
+    moe: shared MoeWeights of (hiddenDim = D),
+    x: shared tensor of (float, D, B),
+    used: dim,
+    eps: float
+): shared tensor of (float, D, B) -> (
+    def sq = (x * x).mean(0, true)
+    def routerIn = x * (sq + eps).rsqrt().broadcast of (D, B) ()
+    def routerScale = moe.routerScale * float(math.rsqrt(double(D)))
+    def logits = moe.router.matmul(routerIn * routerScale.unsqueeze(1).broadcast of (D, B) ())
+    def (idArr, weightArr) = routeExperts(logits.toArray(), moe.outputScale, used)
+    def ids: shared tensor of (int, used, B) = idArr
+    def weights: shared tensor of (float, used, B) = weightArr
+
+    def expertIn = mdl.applyNormBatch(x, moe.preNorm, eps, false)
+    def gateIds = if moe.gateStride == 1 then (ids) else (ids * moe.gateStride)
+    def upIds = if moe.gateStride == 1 then (ids) else (ids * moe.gateStride + (moe.gateStride - 1))
+    def gated = moe.gate.matmulIndexed(gateIds, expertIn).gelu() * moe.up.matmulIndexed(upIds, expertIn)
+    def outs = moe.down.matmulIndexed(ids, gated)
+    def mixed = (outs * weights.unsqueeze(0).broadcast of (D, used, B) ()).sum(1)
+    mdl.applyNormBatch(mixed, moe.postNorm, eps, false)
+)
+
+# The FFN half of a layer, on the residual stream `x` after attention.
+def runFfn of (B: dim) = fn (
+    model: Gemma4Model,
+    lw: Gemma4Layer of (hiddenDim = model.config.hiddenDim, perLayerDim = model.config.perLayerDim),
+    x: shared tensor of (float, model.config.hiddenDim, B),
+    perLayerIn: shared tensor? of (float, model.config.perLayerDim, B)
+): shared tensor of (float, model.config.hiddenDim, B) -> (
+    def eps = model.config.rmsEps
+    def ffnIn = mdl.applyNormBatch(x, lw.ffnNorm, eps, false)
+    def gateRaw = lw.wGate.matmul(ffnIn)
+    def upRaw = lw.wUp.matmul(ffnIn)
+    var ffnOut: shared tensor of (float, model.config.hiddenDim, B) = lw.wDown.matmul(gateRaw.gelu() * upRaw)
+    def moe = lw.moe
+    if moe != null then (
+        ffnOut = mdl.applyNormBatch(ffnOut, moe.densePostNorm, eps, false) + runExperts(moe, x, model.config.numExpertsUsed, eps)
+    )
+    var out: shared tensor of (float, model.config.hiddenDim, B) = x + mdl.applyNormBatch(ffnOut, lw.postFfnNorm, eps, false)
+    def perLayer = lw.perLayer
+    if perLayer != null and perLayerIn != null then (
+        def mixed = perLayer.proj.matmul(perLayer.gate.matmul(out).gelu() * perLayerIn)
+        out = out + mdl.applyNormBatch(mixed, perLayer.postNorm, eps, false)
+    )
+    if lw.outputScale != 1.0f then (out * lw.outputScale) else (out)
+)
+
+# Rows of a token embedding table as columns, scaled by `scale`.
+def embedTokens of (V: dim, D: dim) = fn (
+    table: shared tensor of (float, V, D),
+    tokenIds: list of int,
+    batch: dim,
+    scale: float
+): shared tensor of (float, D, batch) -> (
+    def out = array of float (D, batch)
+    def tokenArr = array of int (batch)
+    for m in 0..<batch do (tokenArr.at(m) = tokenIds.at(m))
+    def tokens = freeze(tokenArr)
+    par.forEachSliceMut(out.transposeMut(), fn threadsafe (m, column: mut slice of float) -> (
+        table.slice(tokens.at(m), _).contiguous().copyTo(column)
+        column.scale(scale)
+    ), threads: if batch >= 64 then (0) else (1))
+    freeze(out)
+)
+
+# The per-layer inputs of all layers, `[perLayerDim * numLayers, batch]`.
+def perLayerInputs = fn (
+    model: Gemma4Model,
+    embd: shared PerLayerEmbedding of (vocabSize = model.config.vocabSize, hiddenDim = model.config.hiddenDim, perLayerDim = model.config.perLayerDim),
+    tokenIds: list of int,
+    batch: dim,
+    x: shared tensor of (float, model.config.hiddenDim, batch)
+): shared tensor of (float, embd.allDim, batch) -> (
+    def half = float(math.rsqrt(2.0))
+    def width = embd.perLayerDim
+    def tokenPart = embedTokens(embd.tokenEmbd, tokenIds, batch, float(math.sqrt(double(width))) * half)
+    def projected = embd.proj.matmul(x)
+    def norm = embd.norm
+    def eps = model.config.rmsEps * float(model.config.hiddenDim)
+    def out = array of float (batch, embd.allDim)
+    par.forEachSliceMut(out, fn threadsafe (m, row: mut slice of float) -> (
+        for i in 0..<row.size() do (row.at(i) = projected.get(i, m))
+        for l in 0..<row.size() // width do (
+            mdl.applyHeadRmsNorm(row.sliceMut(l * width..<(l + 1) * width), norm, eps, false)
+        )
+        for i in 0..<row.size() do (row.at(i) = row.at(i) * half + tokenPart.get(i, m))
+    ), threads: if batch >= 64 then (0) else (1))
+    def rows: shared tensor of (float, batch, embd.allDim) = freeze(out)
+    rows.transpose(0, 1).contiguous()
+)
+
+def outputLogits = fn (
+    model: Gemma4Model,
+    x: shared tensor of (float, model.config.hiddenDim)
+): shared tensor of (float, model.config.vocabSize) -> (
+    def logits = model.outputWeight.matmul(mdl.applyNorm(x, model.outputNorm, model.config.rmsEps, false))
+    def cap = model.config.logitSoftcap
+    if cap > 0.0f then ((logits * (1.0f / cap)).tanh() * cap) else (logits)
+)
+
+def runBatch = fn (
+    model: Gemma4Model,
+    tokenIds: list of int,
+    state: mut Gemma4State,
+    computeLogits: bool,
+    gpuLayers: int
+): shared tensor? of (float, model.config.vocabSize) -> (
+    def cfg = model.config
+    def batch: dim = tokenIds.size() as dim
+    def startPos = state.count
+    def hidden: dim = cfg.hiddenDim
+    var x: shared tensor of (float, model.config.hiddenDim, batch) =
+        literally (embedTokens(model.tokenEmbd, tokenIds, batch, float(math.sqrt(double(hidden)))))
+    def embd = model.perLayerEmbd
+    def perLayerAll = if embd != null then (literally (perLayerInputs(model, embd, tokenIds, batch, x))) else (null)
+
+    var slidingRope: CpuRope? of (rows = batch) = null
+    var globalRope: CpuRope? of (rows = batch) = null
+    var slidingInputs: GpuAttnInputs? of (rows = batch) = null
+    var globalInputs: GpuAttnInputs? of (rows = batch) = null
+    for l in 0..<cfg.numLayers do (
+        def lw = model.layers.at(l)
+        def source = cfg.kvSource(l)
+        def cache = state.caches.at(source)
+        def width = model.config.perLayerDim
+        def perLayerIn: shared tensor? of (float, model.config.perLayerDim, batch) = if perLayerAll != null then (
+            def first = (l * width) as dim
+            perLayerAll.slice(first..<first + width, _).contiguous()
+        ) else (null)
+        # A layer without keys of its own runs where the layer runs whose KV cache it reads.
+        if source < gpuLayers then (
+            if (if lw.isSliding then (slidingInputs) else (globalInputs)) == null then (
+                def fresh = gpuInputsFor(model, lw, cache.base, startPos, batch)
+                if lw.isSliding then (slidingInputs = fresh) else (globalInputs = fresh)
+            )
+            def inputs = (if lw.isSliding then (slidingInputs) else (globalInputs))!
+            def heads = attendGpu(model, lw, mdl.applyNormBatch(x, lw.attnNorm, cfg.rmsEps, false), startPos, inputs, cache)
+            x = runFfn(model, lw, x + mdl.applyNormBatch(lw.wo.matmul(heads), lw.postAttnNorm, cfg.rmsEps, false), perLayerIn)
+        ) else (
+            if (if lw.isSliding then (slidingRope) else (globalRope)) == null then (
+                def fresh = cpuRopeFor(startPos, batch, if lw.isSliding then (model.slidingInvFreq) else (model.globalInvFreq))
+                if lw.isSliding then (slidingRope = fresh) else (globalRope = fresh)
+            )
+            def rope = (if lw.isSliding then (slidingRope) else (globalRope))!
+            x = literally (
+                def heads = attendCpu(model, lw, mdl.applyNormBatch(x, lw.attnNorm, cfg.rmsEps, false), startPos, rope, cache)
+                runFfn(model, lw, x + mdl.applyNormBatch(lw.wo.matmul(heads), lw.postAttnNorm, cfg.rmsEps, false), perLayerIn)
+            )
+        )
+    )
+    state.count = startPos + batch
+    if not computeLogits then (return null)
+    def last = x.slice(_, batch - 1).contiguous()
+    if gpuLayers >= cfg.numLayers then (outputLogits(model, last)) else (literally (outputLogits(model, last)))
+)
+
+# Runs `tokenIds` after the tokens in `state`. Returns the logits after the last of them, or `null` without
+# `computeLogits` or tokens. `gpuLayers` is the number of layers that run on the GPU (`-1`: all).
+export def runTokens = fn (
+    model: Gemma4Model,
+    tokenIds: list of int,
+    state: mut Gemma4State,
+    computeLogits: bool = true,
+    gpuLayers: int = -1
+): shared tensor? of (float, model.config.vocabSize) -> (
+    def onGpu = layersOnGpu(model, gpuLayers)
+    def maxBatch = if onGpu > 0 then (GPU_BATCH_SIZE) else (mdl.PREFILL_BATCH_SIZE)
+    var logits: shared tensor? of (float, model.config.vocabSize) = null
+    var next = 0
+    while next < tokenIds.size() do (
+        def end = math.min(next + maxBatch, tokenIds.size())
+        def chunk = list of int ()
+        for i in next..<end do (chunk.add(tokenIds.at(i)))
+        state.dropOld()
+        logits = runBatch(model, chunk, state, computeLogits and end == tokenIds.size(), onGpu)
+        next = end
+    )
+    logits
+)

@@ -1,4 +1,4 @@
-# Pure-Babble SentencePiece & exact GPT-2 / Llama-3 byte-level BPE tokenizer (BIP033-I6, BIP075-D5).
+# Pure-Babble SentencePiece, exact GPT-2 / Llama-3 byte-level BPE (BIP033-I6, BIP075-D5), and Gemma 4 BPE tokenizer.
 
 def collections = import("std/collections")
 def math = import("std/math")
@@ -260,7 +260,7 @@ def encodeBytesToGpt2 = fn (raw: array of byte, b2u: array of char): shared list
     freeze(syms)
 )
 
-def bpeMerge = fn (initial: list of string, mergeRanks: map of (string, int)): shared list of string -> (
+def bpeMerge = fn (initial: list of string, mergeRanks: shared map of (string, int)): shared list of string -> (
     var syms: mut unique list of string = collections.copyOf(initial)
     while syms.size() > 1 do (
         var bestRank = 2147483647
@@ -294,11 +294,96 @@ def bpeMerge = fn (initial: list of string, mergeRanks: map of (string, int)): s
     freeze(syms)
 )
 
+def isHighSurrogate = fn (c: char): bool -> (c >= '\uD800' and c <= '\uDBFF')
+
+# A line of text as a linked list of symbols. Symbol `i` is the text `starts[i]..<ends[i]`. Merging it with the next symbol
+# extends it and empties the next one.
+def SymbolLine = class (private def line: string, private def mergeRanks: shared map of (string, int)) (
+    private def starts: mut list of int = list of int ()
+    private def ends: mut list of int = list of int ()
+    private def prev: mut list of int = list of int ()
+    private def next: mut list of int = list of int ()
+    # Possible merges as `rank * 2^32 + symbol`: the lowest rank first, the leftmost one on ties.
+    private def queue: mut collections.PriorityQueue of long = collections.PriorityQueue of long ()
+
+    # Splits the line into characters.
+    def split = fn mut (): void -> (
+        def length = this.line.length()
+        var c = 0
+        while c < length do (
+            def end = if isHighSurrogate(this.line.charAt(c)) and c + 1 < length then (c + 2) else (c + 1)
+            this.prev.add(this.starts.size() - 1)
+            this.starts.add(c)
+            this.ends.add(end)
+            this.next.add(this.starts.size())
+            c = end
+        )
+        for i in 0..<this.starts.size() do (this.enqueue(i))
+    )
+
+    private def symbol = fn (i: int): string -> (this.line.substring(this.starts.at(i), this.ends.at(i)))
+
+    # The rank of merging symbol `i` with the next one, or -1.
+    private def rankAt = fn (i: int): int -> (
+        if this.next.at(i) >= this.starts.size() then (return -1)
+        this.mergeRanks.get(this.symbol(i) + " " + this.symbol(this.next.at(i))) otherwise -1
+    )
+
+    private def enqueue = fn mut (i: int): void -> (
+        def rank = this.rankAt(i)
+        if rank >= 0 then (this.queue.push(long(rank) * 4294967296L + long(i)))
+    )
+
+    def mergeAll = fn mut (): void -> (
+        while this.queue.size() > 0 do (
+            def best = this.queue.pop()!
+            def i = int(best % 4294967296L)
+            # Earlier merges may have changed or emptied the pair.
+            if this.ends.at(i) > this.starts.at(i) and this.rankAt(i) == int(best // 4294967296L) then (
+                def j = this.next.at(i)
+                this.ends.at(i) = this.ends.at(j)
+                this.ends.at(j) = this.starts.at(j)
+                this.next.at(i) = this.next.at(j)
+                if this.next.at(j) < this.prev.size() then (this.prev.at(this.next.at(j)) = i)
+                this.enqueue(i)
+                if this.prev.at(i) >= 0 then (this.enqueue(this.prev.at(i)))
+            )
+        )
+    )
+
+    def symbols = fn (): shared list of string -> (
+        def out = list of string ()
+        var i = 0
+        while i < this.starts.size() do (
+            out.add(this.symbol(i))
+            i = this.next.at(i)
+        )
+        freeze(out)
+    )
+)
+
+# Byte-pair merges of a whole line, for models that do not split text into words first. The heap of merges keeps long
+# lines fast.
+def mergeLine = fn (line: string, mergeRanks: shared map of (string, int)): shared list of string -> (
+    def symbols = SymbolLine(line, mergeRanks)
+    symbols.split()
+    symbols.mergeAll()
+    symbols.symbols()
+)
+
+def BYTE_TOKEN_TYPE: int = 6
+def HEX_DIGITS: string = "0123456789ABCDEF"
+
+def byteTokenName = fn (b: int): string -> (
+    "<0x" + string(HEX_DIGITS.charAt(b // 16)) + string(HEX_DIGITS.charAt(b % 16)) + ">"
+)
+
 export def StreamDecoder = class (
     private def vocab: shared list of string,
     private def tokenTypes: shared list of int,
     private def uniToByte: shared map of (char, int),
     private def isGpt2: bool,
+    private def isGemma: bool,
     private def bosId: int,
     private def eosId: int
 ) (
@@ -312,6 +397,17 @@ export def StreamDecoder = class (
             piece == "<\uFF5Cbegin\u2581of\u2581sentence\uFF5C>" or
             piece == "<\uFF5Cend\u2581of\u2581sentence\uFF5C>" then (
             return ""
+        )
+        if this.isGemma then (
+            def kind = if id < this.tokenTypes.size() then (this.tokenTypes.get(id)) else (1)
+            if kind == 3 then (return "")
+            if kind == BYTE_TOKEN_TYPE then (
+                # `<0xE2>` is one byte of a character that has no token
+                this.utf8.pushByte(byte.wrap(text.parseInt(piece.substring(3, 5), 16) otherwise 0))
+            ) else (
+                this.utf8.pushBytes(text.encodeUtf8(piece.replace("\u2581", " ")))
+            )
+            return this.utf8.drain()
         )
         if not this.isGpt2 then (
             return piece.replace("\u2581", " ")
@@ -350,15 +446,18 @@ export def Tokenizer = class (
     def byteToUni: shared array of char,
     def uniToByte: shared map of (char, int),
     def isGpt2: bool,
+    def isGemma: bool,
     def preTokenizer: string,
     def bosId: int,
     def eosId: int,
+    # Tokens that end a model's answer. The first one is `eosId`.
+    def stopIds: shared list of int,
     def addBos: bool
 ) (
     def vocabSize = fn (): int -> (this.vocab.size())
 
     def newStreamDecoder = fn (): mut unique StreamDecoder -> (
-        StreamDecoder(this.vocab, this.tokenTypes, this.uniToByte, this.isGpt2, this.bosId, this.eosId)
+        StreamDecoder(this.vocab, this.tokenTypes, this.uniToByte, this.isGpt2, this.isGemma, this.bosId, this.eosId)
     )
 
     def decodeToken = fn (id: int): string -> (
@@ -388,6 +487,11 @@ export def Tokenizer = class (
             )
             return dec.flush()
         )
+        if this.isGemma then (
+            def dec = this.newStreamDecoder()
+            def head = dec.push(id)
+            return head + dec.flush()
+        )
         piece.replace("\u2581", " ")
     )
 
@@ -403,7 +507,10 @@ export def Tokenizer = class (
 
     def encode = fn (prompt: string, includeBos: bool = true): shared list of int -> (
         if this.isGpt2 then (
-            return this.encodeGpt2(prompt, includeBos)
+            return this.encodeWithSpecials(prompt, includeBos)
+        )
+        if this.isGemma then (
+            return this.encodeWithSpecials(prompt, includeBos)
         )
         this.encodeSpm(prompt, includeBos)
     )
@@ -434,7 +541,47 @@ export def Tokenizer = class (
         )
     )
 
-    private def encodeGpt2 = fn (prompt: string, includeBos: bool): shared list of int -> (
+    # Encodes text without special tokens: text from a user that must not be taken for a part of the chat template.
+    def encodePlain = fn (segment: string): shared list of int -> (
+        def ids = list of int ()
+        this.encodeSegment(segment, ids)
+        freeze(ids)
+    )
+
+    private def encodeSegment = fn (segment: string, ids: mut list of int): void -> (
+        if this.isGemma then (this.encodePlainGemma(segment, ids)) else (this.encodePlainGpt2(segment, ids))
+    )
+
+    private def encodePlainGemma = fn (segment: string, ids: mut list of int): void -> (
+        def norm = segment.replace(" ", "\u2581")
+        def n = norm.length()
+        var i = 0
+        while i < n do (
+            def newlines = norm.charAt(i) == '\n'
+            var j = i + 1
+            while j < n and (norm.charAt(j) == '\n') == newlines do (j = j + 1)
+            def line = norm.substring(i, j)
+            def whole = if newlines then (this.tokenToId.get(line)) else (null)
+            if whole != null then (
+                ids.add(whole)
+            ) else (
+                for sym in mergeLine(line, this.mergeRanks) do (
+                    def id = this.tokenToId.get(sym)
+                    if id != null then (
+                        ids.add(id)
+                    ) else (
+                        def raw = text.encodeUtf8(sym)
+                        for k in 0..<raw.size() do (
+                            ids.add(this.tokenToId.get(byteTokenName(raw.getU8(k))) otherwise 0)
+                        )
+                    )
+                )
+            )
+            i = j
+        )
+    )
+
+    private def encodeWithSpecials = fn (prompt: string, includeBos: bool): shared list of int -> (
         def ids = list of int ()
         def startsWithBos = this.bosId >= 0 and this.bosId < this.vocab.size() and
             prompt.startsWith(this.vocab.get(this.bosId))
@@ -452,7 +599,7 @@ export def Tokenizer = class (
             ) else (null)
             if hit != null then (
                 if pos > plainStart then (
-                    this.encodePlainGpt2(prompt.substring(plainStart, pos), ids)
+                    this.encodeSegment(prompt.substring(plainStart, pos), ids)
                 )
                 ids.add(hit.value)
                 pos = pos + hit.key.length()
@@ -462,7 +609,7 @@ export def Tokenizer = class (
             )
         )
         if plainStart < n then (
-            this.encodePlainGpt2(prompt.substring(plainStart, n), ids)
+            this.encodeSegment(prompt.substring(plainStart, n), ids)
         )
         freeze(ids)
     )
@@ -523,13 +670,17 @@ export def fromGguf = fn (meta: gguf.GgufMeta): mut shared Tokenizer -> (
     def merges = meta.vocabMerges
     def modelKind = gguf.metaString(meta, "tokenizer.ggml.model", "")
     def preTokenizer = gguf.metaString(meta, "tokenizer.ggml.pre", "")
-    def isGpt2 = modelKind == "gpt2" or merges.size() > 0
+    def isGemma = modelKind == "gemma4"
+    def isGpt2 = not isGemma and (modelKind == "gpt2" or merges.size() > 0)
 
     def tokenToId = map of (string, int) ()
     def specialsTrie = collections.DaTrie of int ()
     for i in 0..<vocab.size() do (
         def piece = vocab.get(i)
         tokenToId.put(piece, i)
+        if isGemma and i < tokenTypes.size() and (tokenTypes.get(i) == 3 or tokenTypes.get(i) == 4) then (
+            specialsTrie.put(piece, i)
+        )
         if isGpt2 and piece.length() >= 3 then (
             def c0 = piece.charAt(0)
             if c0 == '<' or c0 == '[' then (
@@ -555,6 +706,13 @@ export def fromGguf = fn (meta: gguf.GgufMeta): mut shared Tokenizer -> (
     def bosId = gguf.metaInt(meta, "tokenizer.ggml.bos_token_id", 2)
     def eosId = gguf.metaInt(meta, "tokenizer.ggml.eos_token_id", 1)
     def addBos = gguf.metaInt(meta, "tokenizer.ggml.add_bos_token", 1) != 0
+    def stopIds = list(eosId)
+    if isGemma then (
+        for name in list("<eos>", "<turn|>", "<|tool_response>") do (
+            def id = tokenToId.get(name)
+            if id != null and id != eosId then (stopIds.add(id))
+        )
+    )
     Tokenizer(
         vocab,
         scores,
@@ -565,9 +723,11 @@ export def fromGguf = fn (meta: gguf.GgufMeta): mut shared Tokenizer -> (
         b2u,
         u2b,
         isGpt2,
+        isGemma,
         preTokenizer,
         bosId,
         eosId,
+        freeze(stopIds),
         addBos
     )
 )

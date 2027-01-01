@@ -92,8 +92,9 @@ export def TransformerModel = record (
 )
 
 export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
-    def arch = gguf.metaString(meta, "general.architecture", "gemma4")
-    def isGemma = arch == "gemma4" or arch == "gemma3" or arch == "gemma2" or arch == "gemma"
+    def arch = gguf.metaString(meta, "general.architecture", "gemma3")
+    if arch == "gemma4" then (throw exception("Gemma 4 models run in gemma4.ba, which has no LoRA or fine-tuning support"))
+    def isGemma = arch == "gemma3" or arch == "gemma2" or arch == "gemma"
     def isLlama = arch == "llama"
     def vocabSize: dim = (if meta.vocabTokens.size() > 0 then (
         meta.vocabTokens.size()
@@ -137,7 +138,7 @@ export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
     )
 )
 
-def buildInvFreq of (N: dim) = fn (
+export def buildInvFreq of (N: dim) = fn (
     headDim: int,
     theta: double,
     ropeFreqFactors: shared tensor? of (float, N)
@@ -157,7 +158,7 @@ def buildInvFreq of (N: dim) = fn (
     freeze(out)
 )
 
-def load1DDense = fn io (
+export def load1DDense = fn io (
     region: io.MappedRegion,
     meta: gguf.GgufMeta,
     name: string,
@@ -166,7 +167,7 @@ def load1DDense = fn io (
     gguf.load1D(region, meta, name, n).contiguous()
 )
 
-def load1DDenseOpt = fn io (
+export def load1DDenseOpt = fn io (
     region: io.MappedRegion,
     meta: gguf.GgufMeta,
     name: string,
@@ -265,7 +266,7 @@ export def loadWeights = fn io (
     )
 )
 
-def applyNorm of (D: dim) = fn (
+export def applyNorm of (D: dim) = fn (
     x: tensor of (float, D),
     w: shared tensor of (float, D),
     eps: float,
@@ -279,7 +280,7 @@ def applyNorm of (D: dim) = fn (
 
 # Column-wise RMSNorm over a [D, B] dense activation matrix for batched prefill.
 # Fused at -O2 by TensorOptPass into single-pass parallel CpuFloatKernels.rmsNorm (BIP076-D3).
-def applyNormBatch of (D: dim, B: dim) = fn (
+export def applyNormBatch of (D: dim, B: dim) = fn (
     xMat: tensor of (float, D, B),
     w: tensor of (float, D),
     eps: float,
@@ -292,7 +293,7 @@ def applyNormBatch of (D: dim, B: dim) = fn (
 )
 
 # Per-head in-place RMSNorm for models with attn_q_norm / attn_k_norm weights (e.g. Gemma 3/4, Qwen3).
-def applyHeadRmsNorm of (H: dim) = fn threadsafe (
+export def applyHeadRmsNorm of (H: dim) = fn threadsafe (
     head: mut slice of float,
     w: shared tensor of (float, H),
     eps: float,
@@ -342,7 +343,7 @@ def rotateHead = fn threadsafe (
     )
 )
 
-def rotateHeadDispatch = fn threadsafe (
+export def rotateHeadDispatch = fn threadsafe (
     dst: mut slice of float,
     cos: slice of float,
     sin: slice of float,
@@ -380,7 +381,7 @@ def BatchTrig = record (
     localSin: shared array of (float, rows, half),
 )
 
-def buildBatchTrigTables = fn (
+export def buildBatchTrigTables = fn (
     startPos: int,
     batch: dim,
     half: dim,

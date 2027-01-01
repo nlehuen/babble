@@ -77,6 +77,8 @@ Extend `model.ba` and `nn.ba` into one clean architecture-parameterized dense GQ
 
 Inverse RoPE frequencies (`invFreq[headDim/2]`) are precomputed once at model load (incorporating `rope_freqs.weight` when present), eliminating `math.pow` from every attention step.
 
+Gemma 4 does not fit this decoder: layers differ in head size, KV heads, and FFN width, some layers share a KV cache, and the 26B model adds routed experts. It has its own decoder ([gemma4.ba](../../../babble-llm/src/main/babble/llm/gemma4.ba)), and `--serve` exposes it through an OpenAI-compatible API (see the [babble-llm README](../../../babble-llm/README.md)).
+
 ### `BIP075-D5`: Exact Pure-Babble GPT-2 Byte-Level BPE Tokenizer
 
 Extend `gguf.ba` to read `tokenizer.ggml.merges` (`VT_ARRAY` of `VT_STRING`) and `tokenizer.ggml.token_type` (`VT_ARRAY` of `VT_INT32`), and extend `tokenizer.ba` to dispatch on `tokenizer.ggml.model` (`"gpt2"` vs `"llama"`/`"spm"`):

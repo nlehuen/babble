@@ -26,11 +26,12 @@ def makeTailArrays = fn (nKv: int, hDim: dim): mut shared list of (mut array of 
     out
 )
 
-def withPrefix of (C: dim, N: dim, H: dim, D: dim) = fn (
+def withTokens of (C: dim, N: dim, H: dim, D: dim) = fn (
     dst: unique tensor of (float, C, H, D),
     src: tensor of (float, N, H, D),
+    from: int,
     len: int,
-): unique tensor of (float, C, H, D) -> (move(dst).sliceUpdate(0, 0, src.slice(0..<len, _, _)))
+): unique tensor of (float, C, H, D) -> (move(dst).sliceUpdate(0, 0, src.slice(from..<from + len, _, _)))
 
 # Device-resident K/V buffers with room for `cap` tokens. The buffers own their tensors (BIP109), so `write` updates them
 # in place instead of copying the whole cache for every token.
@@ -63,15 +64,15 @@ export def GpuKvBuffers = class (
         this.v = move(v).sliceUpdate(0, pos, vFlat.reshape of (1, this.numKvHeads, this.headDim) ())
     )
 
-    # A copy of the first `len` tokens in buffers with room for `newCap`.
-    def grown = fn mut (newCap: dim, len: int): mut unique GpuKvBuffers of (cap = newCap, numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
+    # A copy of the `len` tokens that start at `from` in buffers with room for `newCap`.
+    def copied = fn mut (newCap: dim, from: int, len: int): mut unique GpuKvBuffers of (cap = newCap, numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
         def nextK = (tensor of (float, newCap, this.numKvHeads, this.headDim)).zeros()
         def nextV = (tensor of (float, newCap, this.numKvHeads, this.headDim)).zeros()
         if len <= 0 then (return GpuKvBuffers(newCap, this.numKvHeads, this.headDim, move(nextK), move(nextV)))
         def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
         def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
-        def outK = withPrefix(move(nextK), k, len)
-        def outV = withPrefix(move(nextV), v, len)
+        def outK = withTokens(move(nextK), k, from, len)
+        def outV = withTokens(move(nextV), v, from, len)
         this.k = move(k)
         this.v = move(v)
         GpuKvBuffers(newCap, this.numKvHeads, this.headDim, move(outK), move(outV))
@@ -135,6 +136,8 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
     def vTails: mut list of (mut array of (float, KV_PAGE_SIZE, this.headDim)) = makeTailArrays(this.numKvHeads, this.headDim)
     var gpu: mut GpuKvBuffers? of (numKvHeads = this.numKvHeads, headDim = this.headDim) = null
     var count: int = 0
+    # Position of the oldest token that the cache still holds. Sliding-window layers drop the tokens before it.
+    var base: int = 0
 
     def reset = fn mut () -> (
         for kh in 0..<this.numKvHeads do (
@@ -142,6 +145,50 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
             this.vPages.at(kh).clear()
         )
         this.count = 0
+        this.base = 0
+    )
+
+    # Drops tokens before position `first` and frees their pages. Keeps the rest of the page that holds `first`, and all
+    # tokens of the unfinished page.
+    def dropBefore = fn mut (first: int): void -> (
+        def newBase = math.min(first, this.count) // KV_PAGE_SIZE * KV_PAGE_SIZE
+        if newBase <= this.base then (return)
+        def gpu = this.gpu
+        if gpu != null then (
+            this.gpu = gpu.copied(gpu.cap, newBase - this.base, this.count - newBase)
+        ) else (
+            def dropped = (newBase - this.base) // KV_PAGE_SIZE
+            for kh in 0..<this.numKvHeads do (
+                for _ in 0..<dropped do (
+                    this.kPages.at(kh).remove(0)
+                    this.vPages.at(kh).remove(0)
+                )
+            )
+        )
+        this.base = newBase
+    )
+
+    # Forgets the tokens from position `newCount` on.
+    def truncate = fn mut (newCount: int): void -> (
+        if newCount < this.base or newCount > this.count then (
+            throw exception("Cannot truncate the KV cache of tokens " + this.base + ".." + this.count + " to " + newCount)
+        )
+        if this.gpu == null then (
+            def oldPages = this.count // KV_PAGE_SIZE - this.base // KV_PAGE_SIZE
+            def newPages = newCount // KV_PAGE_SIZE - this.base // KV_PAGE_SIZE
+            if newPages < oldPages then (
+                for kh in 0..<this.numKvHeads do (
+                    # The page that fills up again becomes the tail.
+                    this.kPages.at(kh).at(newPages).asSlice().copyTo(this.kTails.at(kh).asSliceMut())
+                    this.vPages.at(kh).at(newPages).asSlice().copyTo(this.vTails.at(kh).asSliceMut())
+                    for _ in newPages..<oldPages do (
+                        this.kPages.at(kh).remove(this.kPages.at(kh).size() - 1)
+                        this.vPages.at(kh).remove(this.vPages.at(kh).size() - 1)
+                    )
+                )
+            )
+        )
+        this.count = newCount
     )
 
     def commitFullPage = fn mut () -> (
@@ -153,12 +200,12 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
 
     # The keys of page `p` of KV head `kh`, `[KV_PAGE_SIZE, headDim]`: a full page, or the tail that still fills up.
     def keyPage = fn (kh: int, p: int): array of (float, KV_PAGE_SIZE, this.headDim) -> (
-        if p < this.count // KV_PAGE_SIZE then (this.kPages.at(kh).at(p)) else (this.kTails.at(kh))
+        if p < this.count // KV_PAGE_SIZE then (this.kPages.at(kh).at(p - this.base // KV_PAGE_SIZE)) else (this.kTails.at(kh))
     )
 
     # The values of the same page.
     def valuePage = fn (kh: int, p: int): array of (float, KV_PAGE_SIZE, this.headDim) -> (
-        if p < this.count // KV_PAGE_SIZE then (this.vPages.at(kh).at(p)) else (this.vTails.at(kh))
+        if p < this.count // KV_PAGE_SIZE then (this.vPages.at(kh).at(p - this.base // KV_PAGE_SIZE)) else (this.vTails.at(kh))
     )
 
     def ensureGpuCap = fn mut (needed: int, startPos: int): mut GpuKvBuffers of (numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
@@ -178,9 +225,9 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
             newCap = this.maxSeqCap
         )
         def cap: dim = newCap as dim
-        def copyLen = math.min(startPos, this.count)
+        def copyLen = math.min(startPos, this.count - this.base)
         def next = if cur != null then (
-            cur.grown(cap, copyLen)
+            cur.copied(cap, 0, copyLen)
         ) else (
             GpuKvBuffers(
                 cap,
@@ -200,14 +247,14 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
         vFlat: tensor of (float, this.numKvHeads * this.headDim),
     ): void -> (
         def needed = pos + 1
-        def buf = this.ensureGpuCap(needed, pos)
-        buf.writeStep(pos, kRot, vFlat)
+        def buf = this.ensureGpuCap(needed - this.base, pos - this.base)
+        buf.writeStep(pos - this.base, kRot, vFlat)
         if needed > this.count then (
             this.count = needed
         )
     )
 
-    # Appends `[tokens, numKvHeads, headDim]` K/V slices at `startPos` directly in VRAM,
+    # Appends `[tokens, numKvHeads, headDim]` K/V slices at position `startPos` directly in VRAM,
     # growing the device-resident buffer geometrically when capacity is exceeded.
     def appendGpu of (S: dim) = fn mut (
         startPos: int,
@@ -215,8 +262,8 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
         vStep: tensor of (float, S, this.numKvHeads, this.headDim),
     ): void -> (
         def needed = startPos + S
-        def buf = this.ensureGpuCap(needed, startPos)
-        buf.write(startPos, kStep, vStep)
+        def buf = this.ensureGpuCap(needed - this.base, startPos - this.base)
+        buf.write(startPos - this.base, kStep, vStep)
         if needed > this.count then (
             this.count = needed
         )
