@@ -171,6 +171,9 @@ export def Gemma4State = class (
         this.count = newCount
     )
 
+    # Whether layer `l` has a KV cache of its own that only keeps the sliding window.
+    def isSliding = fn (l: int): bool -> (this.sliding.at(l))
+
     # Frees the tokens that no sliding-window layer can see any more, in layers that have more than `slack` of them.
     def dropOld = fn mut (slack: int = this.windowSlack): void -> (
         # One more page, so that a prompt that differs in its last few tokens can reuse the rest.
@@ -392,7 +395,7 @@ export def heapForCaches = fn (model: Gemma4Model, maxSeq: int, gpuLayers: int):
     bytes
 )
 
-def layersOnGpu = fn (model: Gemma4Model, gpuLayers: int): int -> (
+export def layersOnGpu = fn (model: Gemma4Model, gpuLayers: int): int -> (
     if not model.gpuActive then (0) else if gpuLayers < 0 then (model.config.numLayers) else (math.min(gpuLayers, model.config.numLayers))
 )
 

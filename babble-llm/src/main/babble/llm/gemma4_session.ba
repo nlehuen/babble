@@ -8,6 +8,7 @@ def text = import("std/text")
 def time = import("std/time")
 def g4 = import("./gemma4.ba")
 def chat = import("./gemma4_chat.ba")
+def store = import("./kvstore.ba")
 def smp = import("./sampler.ba")
 def tok = import("./tokenizer.ba")
 
@@ -87,6 +88,19 @@ export def Gemma4Session = class (
     private def state: mut g4.Gemma4State = g4.allocateState(this.model, this.contextSize)
     # The tokens in `state`
     private def cached: mut list of int = list of int ()
+
+    private def kvStore: mut store.KvStore = store.KvStore()
+
+    # Continues the conversation in the directory `dir`, and makes `save` write there. `modelHash` tells models apart (see
+    # `kvstore.ba`). Returns the number of tokens loaded.
+    def load = fn mut io (dir: string, modelHash: long): int -> (
+        this.reset()
+        for id in this.kvStore.load(dir, modelHash, this.model, this.state, this.contextSize, this.gpuLayers) do (this.cached.add(id))
+        this.cached.size()
+    )
+
+    # Writes what changed in the KV cache to the directory given to `load`, if any. After an error, it doesn't try again.
+    def save = fn mut io (): void -> (this.kvStore.save(this.model, this.state, this.cached))
 
     def reset = fn mut (): void -> (
         this.state.reset()

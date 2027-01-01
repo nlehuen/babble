@@ -120,6 +120,104 @@ class LlmGemma4TestCase {
         }
     }
 
+    /**
+     * Saves 200 tokens of a conversation, then runs the last 12 of 212 tokens in a new state that
+     * loaded them. {@code between} changes the saved files. Returns the number of loaded tokens,
+     * whether the logits are those of an uninterrupted run, and the sorted file names.
+     */
+    private static String reload(Path model, String dir, String between) throws Exception {
+        String driver =
+                """
+                def col = import("std/collections")
+                def io = import("std/io")
+                def gguf = import("./gguf.ba")
+                def g4 = import("./gemma4.ba")
+                def store = import("./kvstore.ba")
+                def dir = "%s"
+                def run = fn io (mf: mut io.MappedFile): string -> (
+                    def meta = gguf.parseHeader(mf)
+                    def model = g4.loadWeights(mf, meta, g4.readConfig(meta))
+                    def range = fn (from: int, to: int): list of int -> (
+                        def out = list of int ()
+                        for i in from..<to do (out.add(if i == 0 then (2) else (17 + (i * i * 31 + i * 7) %% 360)))
+                        out
+                    )
+                    def bits = fn (state: mut g4.Gemma4State, from: int): string -> (
+                        def logits = g4.runTokens(model, range(from, 212), state)!
+                        var out = ""
+                        for v in logits.toList() do (out = out + java.lang.Float.floatToRawIntBits(v) + ",")
+                        out
+                    )
+                    var hash = store.modelHash(mf, meta)
+                    def first = g4.allocateState(model, 2048, 64)
+                    def writer = store.KvStore()
+                    writer.load(dir, hash, model, first, 2048, 0)
+                    g4.runTokens(model, range(0, 100), first, false)
+                    writer.save(model, first, range(0, 100))
+                    g4.runTokens(model, range(100, 140), first, false)
+                    first.dropOld(0)
+                    g4.runTokens(model, range(140, 200), first, false)
+                    writer.save(model, first, range(0, 200))
+                %s
+                    def second = g4.allocateState(model, 2048, 64)
+                    def reader = store.KvStore()
+                    def tokens = reader.load(dir, hash, model, second, 2048, 0)
+                    def n = tokens.size()
+                    def same = tokens == range(0, n) and second.count == n
+                    def whole = g4.allocateState(model, 2048, 64)
+                    if n > 0 then (g4.runTokens(model, range(0, n), whole, false))
+                    def equal = bits(second, n) == bits(whole, n)
+                    reader.save(model, second, range(0, 212))
+                    def names = list of string ()
+                    for name in io.fs.listDir(dir) do (names.add(name))
+                    col.sort(names)
+                    var out = "" + n + " " + same + " " + equal
+                    for name in names do (out = out + " " + name.replace("kv-", "").replace(".bin", ""))
+                    out
+                )
+                io.using(io.fs.mmapRead("%s"), run)
+                """
+                        .formatted(path(tempDir.resolve(dir)), between.indent(4), path(model));
+        return LlmInferTestCase.evalMode("compile", 2, driver);
+    }
+
+    @Test
+    void savedKvCacheContinuesTheConversation() throws Exception {
+        // The window file of the first page is gone, since its tokens left the window of 8.
+        String all = "0-global 1-global 1-window 2-global 2-window";
+        Assertions.assertEquals("192 true true " + all, reload(moe, "kv-moe", ""));
+        Assertions.assertEquals("192 true true " + all, reload(perLayer, "kv-per-layer", ""));
+    }
+
+    @Test
+    void unusableKvCacheFilesAreReplaced() throws Exception {
+        String flip =
+                """
+                def name = dir + "/kv-%s.bin"
+                def bytes = io.fs.readBytes(name)
+                bytes.at(%s) = byte(bytes.at(%s) ^ 1)
+                io.fs.writeBytes(name, bytes)
+                """;
+        String files = " 0-global 1-global 1-window 2-global 2-window";
+        // Page 0 has no window file any more, so the conversation can't stop after page 0.
+        Assertions.assertEquals(
+                "0 true true 0-global 0-window 1-global 1-window 2-global 2-window",
+                reload(moe, "kv-payload", flip.formatted("1-global", "5000", "5000")));
+        Assertions.assertEquals(
+                "128 true true" + files,
+                reload(moe, "kv-tokens", flip.formatted("2-global", "30", "30")));
+        Assertions.assertEquals(
+                "192 true true 0-global 1-global 2-global 2-window",
+                reload(moe, "kv-window", flip.formatted("1-window", "5000", "5000")));
+        Assertions.assertEquals(
+                "0 true true 0-global 0-window 1-global 1-window 2-global 2-window notes.txt",
+                reload(
+                        moe,
+                        "kv-other",
+                        "hash = hash + 1L\nio.fs.writeText(dir + \"/notes.txt\", \"mine\")"
+                                + "\nio.fs.writeText(dir + \"/kv-9-global.bin\", \"old\")"));
+    }
+
     private static String withTokenizer(String body) {
         return """
         def io = import("std/io")
