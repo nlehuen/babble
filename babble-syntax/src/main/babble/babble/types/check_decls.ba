@@ -534,7 +534,9 @@ export def checkFnExpr = fn io (
             m.TGeneric("tuple", list(pt))
         ) else if p.restKind != ast.RestKind.NONE then (
             def elemT = if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (m.makeNullable(pt)) else (pt)
-            m.TGeneric("list", list(elemT))
+            # The function borrows each argument, unless it asks for `shared` ones.
+            def lent = cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED
+            m.TGeneric("list", list(elemT), null, if cm.isBorrowed(lent) then (list(cm.display(lent))) else (list()))
         ) else (
             pt
         )
@@ -593,6 +595,7 @@ export def checkFnExpr = fn io (
             )
         )
     )
+    scope.noteWrites(f.span.start, fnScope.writes())
     h.popDimConstraints(savedDims)
     def effBodyT: shared m.TType = if inferredRet != null then (
         if m.isNothingType(bodyT) then (inferredRet) else (sub.lub(inferredRet, bodyT, h))

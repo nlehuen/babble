@@ -12,10 +12,13 @@ def Dog = record (d: int) implements Animal (def n = fn (): int -> (this.d))
 def cats: mut shared list of Cat = list(Cat(1))
 ```
 
+```skip
+interpreter-lean: expects a compile-time diagnostic; unsupported: 'list'
+```
+
 ## A borrowed source of objects stays covariant
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Src of T = class (def get: fn volatile (): mut T)
 def first = fn volatile (x: Src of Animal): int -> (x.get().n())
 println(first(Src(fn volatile (): mut Cat -> (Cat(3)))))
@@ -28,7 +31,6 @@ println(first(Src(fn volatile (): mut Cat -> (Cat(3)))))
 ## A record stays covariant, and so does the interface it implements
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Opt of T = sealed interface (def get: fn (): T)
 def Some of T = record (v: T) implements Opt of T (def get = fn (): T -> (this.v))
 def Pair of T = record (xs: list of T, ys: array of T)
@@ -47,8 +49,7 @@ println(o.get().n(), p.xs.get(0).n(), p.ys.at(0).n())
 The caller could add a `Dog` to the list it gets, so a `list of Cat` is no `list of Animal` here.
 
 ```babble
-# skip babblebabble: accepts an invalid program
-# skip interpreter-lean: expects a compile-time diagnostic
+# skip babblebabble: reports a different diagnostic
 def Src of T = class (def get: fn volatile (): mut T)
 def s: Src of (list of Cat) = Src(fn volatile (): mut list of Cat -> (cats))
 def spoil = fn io (x: Src of (list of Animal)): void -> (x.get().add(Dog(2)))
@@ -66,8 +67,7 @@ error[E0306]: Type error: expected Src(borrowed list(shared Animal)), got Src(bo
 ## A borrowed object that gives a mutable value to a callback
 
 ```babble
-# skip babblebabble: accepts an invalid program
-# skip interpreter-lean: expects a compile-time diagnostic
+# skip babblebabble: reports a different diagnostic
 def Src of T = class (def each: fn io (fn io (mut T): void): void)
 def s: Src of (list of Cat) = Src(fn io (cb: fn io (mut list of Cat): void): void -> (cb(cats)))
 def spoil = fn io (x: Src of (list of Animal)): void -> (x.each(fn io (m: mut list of Animal): void -> (m.add(Dog(2)))))
@@ -85,8 +85,7 @@ error[E0306]: Type error: expected Src(borrowed list(shared Animal)), got Src(bo
 ## The mutable value can be one object further
 
 ```babble
-# skip babblebabble: accepts an invalid program
-# skip interpreter-lean: expects a compile-time diagnostic
+# skip babblebabble: reports a different diagnostic
 def Src of T = class (def get: fn volatile (): mut T)
 def Outer of T = class (def src: Src of (list of T))
 def o: Outer of Cat = Outer(Src(fn volatile (): mut list of Cat -> (cats)))
@@ -106,7 +105,6 @@ error[E0201]: Type error: expected Outer(Animal), got Outer(Cat)
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip interpreter-lean: expects a compile-time diagnostic
 def Pen of T = record (xs: mut shared list of T)
 def p: mut shared Pen of Cat = Pen(cats)
 def q: mut shared Pen of Animal = p
@@ -126,7 +124,6 @@ error[E0201]: Type error: expected Pen(Animal), got Pen(Cat)
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip interpreter-lean: expects a compile-time diagnostic
 def Pen of T = record (xs: mut shared list of T) (def add = fn mut (x: T): void -> (this.xs.add(x)))
 def p: mut shared Pen of Cat = Pen(cats)
 def spoil = fn io (x: mut Pen of Animal): void -> (x.add(Dog(2)))

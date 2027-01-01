@@ -105,7 +105,7 @@ assert(run() == 4102)
 ## Scoped const borrowed capture cannot be mutated inside threadsafe callback
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of float = array of float (4)
@@ -412,7 +412,7 @@ error[E0306]: No applicable overload of par.map for (range of int(0..1), fn thre
 ## Reassigned local var cannot be captured by scoped threadsafe callback
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def par = import("std/parallel")
 def bad = fn (): list of int -> (
     var x = 1

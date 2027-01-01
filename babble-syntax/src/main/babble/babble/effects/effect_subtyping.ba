@@ -32,3 +32,11 @@ export def effectMismatch = fn (expected: m.TFn, got: m.TFn, actual: em.EffectSu
     def message = "Type error: expected " + formatSignature(expected, contract) + ", got " + formatSignature(got, shown)
     EffectMismatch(if message.indexOf("nothrow") >= 0 then ("E0307") else ("E0311"), message)
 )
+
+# The error for passing a function that declares `io` alone where several threads run it. A callee that names the
+# parameter in `calling` takes any other effect.
+export def threadMismatch = fn (expected: m.TFn, got: m.TFn, isCalling: bool): string -> (
+    def words = if isCalling then ("mut io threadsafe") else (expected.effects)
+    def contract = em.fromDisplay(words) otherwise PURE_CONTRACT
+    "Type error: expected " + formatSignature(expected, contract) + ", got " + formatSignature(got, em.fromDisplay("io") otherwise PURE_CONTRACT)
+)

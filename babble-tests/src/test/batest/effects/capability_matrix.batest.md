@@ -1152,7 +1152,6 @@ error[E0312]: Argument for unique parameter w must be unique: reaches a non-uniq
 ## Passing in-flight borrowed operand into mut unique parameter reports borrow conflict
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def take = fn (b: Box, w: mut unique Wrap): int -> (b.v + w.m.v)
 def bad = fn (): int -> (

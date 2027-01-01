@@ -70,7 +70,7 @@ flowchart TB
 
     subgraph Caps["babble/capabilities/"]
         CMOD["cap_model.ba / modal_kind.ba / cap_scope.ba / cap_hints.ba / cap_check.ba (BIP095-I3)"]
-        HEAP["alias_heap.ba / closure_refs.ba / ownership.ba / pattern_caps.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba (BIP095-I5)"]
+        HEAP["alias_heap.ba / closure_refs.ba / ownership.ba / pattern_caps.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba / thread_callbacks.ba (BIP095-I5)"]
     end
 
     subgraph Effs["babble/effects/"]
@@ -160,6 +160,8 @@ Follow-up after `BIP095-I4` landed:
 
 Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope, checks a loop body a second time for moves of outer bindings, and matches named arguments to their parameters; `parallel_drf.ba` treats `fn mut` methods and `mut` parameters of user functions as branch writes. `ownership.ba` words the transfers and says which names a function returns; `pattern_caps.ba` gives the names of a pattern the capability and the alias of the part that they name. `cap_check.ba` keeps the capability of a local class that captures values, treats a slice as an alias of its array, and rejects a change to a collection that a `for` loop of a pure function walks.
 
+Later, to reject the programs that `soundness/generic_covariance`, `soundness/nd_views_soundness` and `soundness/fuzzed_checker_escapes` list: a scope of `types/env.ba` records the fields that it writes, so a branch, a loop, a `try` or a callback ends their narrowing outside it too; `types/subtyping.ba` ports `TypeVariance` and checks the type arguments of an implemented interface; a callback gets its parameter types from an overload when one alternative fits; `thread_callbacks.ba` rejects a callback that several threads cannot run at once, and says which variable is the reason; and an object borrows the constructor arguments that its methods name. `soundness/self_hosted_checker_parity` holds the variants.
+
 ### `BIP095-I6` — Tensor & Dimension Algebra and Dependent Records (`BIP033` / `BIP079`)
 
 - Add `babble/types/{dims,tensors}.ba`: preserve shape/axis dimensions in `resolveTypeAst`, read `dimRefinements` and `whereConstraints` on nominals/functions, port polynomial + floor-div `DimAlgebra` (with bounded E-graph equivalence under `where`), `TensorBroadcast`, `EinsumChecker`, half-float dtype checks, and path-dependent dim escape rules (`E0240`–`E0245`).
@@ -177,6 +179,6 @@ Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope,
 ### Known gaps against `babble-core`
 
 - **Rejected although valid:** some tensor dimension equalities (`E0240`), members of some Java-typed values, including `putIfAbsent` (`E0210`), and a few narrowings.
-- **Accepted although invalid:** about 260 specs outside tensors. The largest groups are exclusivity and escapes that depend on what a function returns or writes into its arguments, on an earlier turn of a loop, or on a closure that runs later; elements that a callback, `addAll` or `from:` copies between containers of different capabilities; types that a later assignment widens; type arguments that no argument gives (`E0206`); and calls of Java methods. Tensors add 134 specs.
+- **Accepted although invalid:** about 265 specs outside tensors. The largest groups are exclusivity and escapes that depend on what a function returns or writes into its arguments, on an earlier turn of a loop, or on a closure that runs later; elements that a callback, `addAll` or `from:` copies between containers of different capabilities; types that a later assignment widens; type arguments that no argument gives (`E0206`); and calls of Java methods. Tensors add 131 specs.
 - **How to list them:** the skip reasons of the `babblebabble` engines name the cause (`accepts an invalid program`, `reports a different diagnostic`), and `BatestEngineGate` checks it (`BIP067-D3`).
 - **Static types at run time (`BIP095-D1`):** `babblebabble` evaluates without the checker's types, so it does not widen an inferred `int` to `double`, picks an overload by run-time class, and words a failed `!` without the static type.

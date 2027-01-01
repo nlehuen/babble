@@ -15,6 +15,7 @@ def hyg = import("babble/types/hygiene.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def nar = import("babble/types/narrowing.ba")
+def ovl = import("babble/types/overload_pick.ba")
 def decls = import("babble/types/check_decls.ba")
 def destr = import("babble/types/destructure.ba")
 def ctrl = import("babble/types/check_control.ba")
@@ -747,6 +748,8 @@ export def Checker = class (
                 if expr.op == "and" then (nar.applyConditionNarrowing(expr.left, true, rhsScope, this.hierarchy, this.diags))
                 if expr.op == "or" then (nar.applyConditionNarrowing(expr.left, false, rhsScope, this.hierarchy, this.diags))
                 def rt = this.checkExpr(expr.right, rhsScope, null)
+                scope.noteWrites(expr.right.span.start, rhsScope.writes())
+                scope.absorb(rhsScope)
                 if expr.op == "or" and not (lt is m.TPrim and lt.name == "bool" and rt is m.TPrim and rt.name == "bool") then (
                     return this.recordExprType(expr.span, sub.lub(lt, rt, this.hierarchy))
                 )
@@ -822,10 +825,11 @@ export def Checker = class (
                 for n in walk.assignedNames(expr) do (scope.clearNarrowed(n))
                 this.checkExpr(expr.test, scope, null)
                 def loopScope = env.TypeScope(scope, false, true)
-                loopScope.evictAllVarFields()
+                loopScope.forgetAllVarFields()
                 nar.applyConditionNarrowing(expr.test, true, loopScope, this.hierarchy, this.diags)
                 this.loopBreakStack.add(null)
                 def bodyT = this.checkBlock(expr.body, loopScope, null)
+                this.leaveLoop(scope, loopScope)
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 def combined: shared m.TType = if bt != null then (
                     if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.makeNullable(bt)) else (m.makeNullable(sub.lub(bodyT, bt, this.hierarchy)))
@@ -837,6 +841,7 @@ export def Checker = class (
                 def loopScope = env.TypeScope(scope, false, true)
                 this.loopBreakStack.add(null)
                 this.checkBlock(expr.body, loopScope, null)
+                scope.absorb(loopScope)
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 this.recordExprType(expr.span, if bt != null then (bt) else (m.T_NOTHING))
             )
@@ -855,10 +860,11 @@ export def Checker = class (
                     elemT
                 )
                 def loopScope = env.TypeScope(scope, false, true)
-                loopScope.evictAllVarFields()
+                loopScope.forgetAllVarFields()
                 this.define(loopScope, env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, expr.varName.startsWith("_")))
                 this.loopBreakStack.add(null)
                 def bodyT = this.checkBlock(expr.body, loopScope, null)
+                this.leaveLoop(scope, loopScope)
                 if this.shouldEmitWarnings() then (hyg.checkScopeExitWarnings(loopScope, false, this.diags))
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 def combined: shared m.TType = if bt != null then (
@@ -923,6 +929,7 @@ export def Checker = class (
                 for st in expr.parallelBlock.exprs do (
                     def branchScope = env.TypeScope(scope)
                     this.checkExpr(st, branchScope, null, false)
+                    scope.absorb(branchScope)
                     for ent in branchScope.bindings.entrySet() do (
                         branchBindings.add(ent.getValue())
                     )
@@ -935,10 +942,18 @@ export def Checker = class (
                 for b in branchBindings do (joinScope.defineLocal(b))
                 for i in 0..<branchTypeKeys.size() do (joinScope.defineType(branchTypeKeys.get(i), branchTypeVals.get(i)))
                 if expr.joinBlock != null then (
-                    return this.recordExprType(expr.span, this.checkBlock(expr.joinBlock, joinScope, expected))
+                    def joinT = this.checkBlock(expr.joinBlock, joinScope, expected)
+                    scope.absorb(joinScope)
+                    return this.recordExprType(expr.span, joinT)
                 )
                 this.recordExprType(expr.span, m.T_VOID)
             )
+    )
+
+    # After a loop, any write in its body may have run, also one before a `break`.
+    private def leaveLoop = fn mut shared (scope: mut shared env.TypeScope, loopScope: env.TypeScope): void -> (
+        scope.absorb(loopScope, true)
+        scope.forget(loopScope.writes())
     )
 
     def checkBlock = fn mut shared io (
@@ -973,6 +988,7 @@ export def Checker = class (
                 nar.applyConditionNarrowing(st.args.get(0).value, true, sc, this.hierarchy, this.diags)
             )
         )
+        parentScope.absorb(sc, hyg.isDefinitelyAbrupt(blk))
         if this.shouldEmitWarnings() then (hyg.checkScopeExitWarnings(sc, false, this.diags))
         this.hierarchy.popDimConstraints(savedBlockDims)
         this.recordExprType(blk.span, lastT)
@@ -1175,7 +1191,9 @@ export def Checker = class (
             def expArgT = if not (a.value is ast.FnExpr) then (
                 null
             ) else if effCalleeT is m.TOverload then (
-                si.lentParamsForOverload(effCalleeT, e.args, ai)
+                def before = freeze(argTypes.copy())
+                def alt = ovl.onlyOneFor(effCalleeT.alts, e.args, before, ai, this.hierarchy)
+                if alt != null then (cc.openSlot(cc.lambdaSlot(alt, alt.params.get(ai).paramType, e.args, before, this.hierarchy))) else (si.lentParamsForOverload(effCalleeT, e.args, ai))
             ) else (
                 cc.lambdaSlot(effCalleeT, si.expectedArgTypeForCall(effCalleeT, ai, a.label), e.args, freeze(argTypes.copy()), this.hierarchy)
             )

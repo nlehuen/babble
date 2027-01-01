@@ -191,7 +191,6 @@ error[E0311]: Type error: expected threadsafe (p0: int): int, got io (x: int): i
 ## Reject non-threadsafe callback forwarded through calling HOF
 
 ```babble
-# skip babblebabble: accepts an invalid program
 var acc = 0
 def bad = fn io (x: int): int -> (acc += x; acc)
 def apply = fn threadsafe calling f (f: fn threadsafe (int): int, x: int): int -> (f(x))

@@ -28,7 +28,6 @@ interpreter-lean: expects a front-end error; unsupported: 'list'
 ## Closure capturing unique local invalidates uniqueness before move
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def test = fn volatile (): string -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
@@ -49,7 +48,6 @@ error[E0312]: Cannot move xs: variable is not unique (captured by a live closure
 ## Closure capturing unique parameter invalidates uniqueness before move
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def bad = fn volatile (xs: mut unique list of int): int -> (
     def f = fn volatile (): int -> (xs.size())
     def ys = consume(move(xs))
@@ -774,7 +772,6 @@ assert(t() == 3)
 ## If else expression yielding a unique local aliases it
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = if c then (a) else (list(2))
@@ -794,7 +791,6 @@ error[E0312]: Cannot move a: variable is not unique (reaches a shared mutable va
 ## Match arm yielding a unique local aliases it
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def t = fn (n: int): string -> (
     def a = list(1)
     def alias = match n case 0 then (a) else (list(2))
@@ -861,7 +857,6 @@ error[E0312]: Cannot move a: variable is not unique (mut shared)
 ## Branch argument yielding a unique local aliases a later unique argument
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def show = fn (x: list of int, y: list of int): string -> (string(x) + string(y))
 def t = fn (c: bool): string -> (
     def a = list(1)
@@ -880,7 +875,6 @@ error[E0306]: Cannot move a: value is borrowed by an in-flight expression operan
 ## Joining two unique locals or a unique local and a parameter aliases both
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def t = fn (c: bool, p: list of int): string -> (
     def a = list(1)
     def o = list(2)

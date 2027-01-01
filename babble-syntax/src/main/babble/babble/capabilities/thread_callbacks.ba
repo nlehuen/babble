@@ -1,0 +1,135 @@
+# Functions that several threads may run at once: callbacks for a `fn threadsafe` parameter, and functions
+# declared `threadsafe` (BIP043, BIP078-D1). Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def ovl = import("babble/types/overload_pick.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ch = import("babble/capabilities/cap_hints.ba")
+def cs = import("babble/capabilities/cap_scope.ba")
+def drf = import("babble/capabilities/parallel_drf.ba")
+def em = import("babble/effects/effect_model.ba")
+def esub = import("babble/effects/effect_subtyping.ba")
+
+# What the checks need to know about the program.
+export def Facts = class (
+    def spanTypes: mut shared map of (string, m.TType),
+    def receiverTypes: mut shared map of (int, m.TType),
+    def hierarchy: mut shared sub.NominalHierarchy,
+    def diags: mut shared list of env.TypeDiag
+)
+
+def isSafe = fn (t: m.TFn): bool -> (em.EffectFlag.THREADSAFE in (em.fromDisplay(t.effects)?.flags otherwise em.EMPTY_FLAGS))
+
+def typeAt = fn (facts: mut shared Facts, sp: tok.Span): shared m.TType -> (
+    facts.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+)
+
+# The bindings around a function that is written in `scope`.
+def bindingsOf = fn (scope: mut shared cs.CapScope): shared map of (string, drf.OuterBindingInfo) -> (
+    def out = map of (string, drf.OuterBindingInfo) ()
+    for ent in scope.snapshotAll().entrySet() do (
+        def e = ent.getValue()
+        # A function of the file may run while another thread changes what the file owns.
+        def isLendable = not scope.isInFunction() or not scope.isFileLevel(ent.getKey())
+        out.put(ent.getKey(), drf.OuterBindingInfo(e.name, e.ty, e.cap, e.isVar, isLendable))
+    )
+    freeze(out)
+)
+
+# Why several threads may not run `f`, which is written in `scope`, at once. Null when they may.
+def raceIn = fn (f: ast.FnExpr, scope: mut shared cs.CapScope, runner: drf.Runner, facts: mut shared Facts, seen: mut shared set of int): string? -> (
+    # The author vouches for an `axiom`.
+    if seen.contains(f.span.start) or cm.hasEffectWord(f.effects, "axiom") then (return null)
+    seen.add(f.span.start)
+    def scan = drf.BranchScan(bindingsOf(scope), facts.spanTypes, facts.receiverTypes, facts.hierarchy, runner)
+    def own = set of string ()
+    for p in f.params do (own.add(p.name))
+    scan.scan(f.body, own)
+    if scan.detail != null then (return scan.detail)
+    for name in freeze(scan.readOuter.copy()) do (
+        def at = scope.declaring(name)
+        def ent = at?.entries?.get(name)
+        if at != null and ent != null and raceInEntry(ent, at, runner, facts, seen) != null then (return "captures non-threadsafe callable '" + name + "'")
+    )
+    null
+)
+
+# The same for the function that a name stands for.
+def raceInEntry = fn (ent: mut shared cs.CapEntry, at: mut shared cs.CapScope, runner: drf.Runner, facts: mut shared Facts, seen: mut shared set of int): string? -> (
+    def value = ent.initExpr
+    if value is ast.FnExpr then (return raceIn(value, at, runner, facts, seen))
+    def t = m.stripNullable(ent.ty)
+    if ent.isParam and t is m.TFn and not isSafe(t) then ("'" + ent.name + "' is not declared threadsafe") else (null)
+)
+
+# A function that declares `threadsafe` keeps that promise.
+export def checkDeclared = fn (f: ast.FnExpr, label: string, scope: mut shared cs.CapScope, facts: mut shared Facts): void -> (
+    if not cm.hasEffectWord(f.effects, "threadsafe") then (return)
+    if raceIn(f, scope, drf.Runner.LENT_CALLBACK, facts, set of int ()) != null then (
+        facts.diags.add(env.TypeDiag("E0201", false, label + " declared threadsafe violates threadsafe guarantee", f.span))
+    )
+)
+
+def signatureOf = fn (e: ast.CallExpr, facts: mut shared Facts): m.TFn? -> (
+    def t = typeAt(facts, e.callee.span)
+    if t is m.TFn then (return t)
+    if t is m.TOverload then (
+        def hit = ovl.pick(t.alts, e.args, facts.spanTypes, facts.hierarchy)
+        if hit >= 0 then (return t.alts.get(hit))
+    )
+    null
+)
+
+# Why the value of an argument is not a `threadsafe` function. Null when it is one, or when that is not known.
+def raceInArgument = fn (value: ast.Expr, scope: mut shared cs.CapScope, facts: mut shared Facts): string? -> (
+    if value is ast.FnExpr then (
+        # A function that declares `threadsafe` was checked where it is written.
+        if cm.hasEffectWord(value.effects, "threadsafe") then (return null)
+        return raceIn(value, scope, drf.Runner.CALLBACK, facts, set of int ())
+    )
+    if value is ast.IdentExpr then (
+        def at = scope.declaring(value.name) otherwise (return null)
+        def ent = at.entries.get(value.name) otherwise (return null)
+        def f = ent.initExpr
+        if f is ast.FnExpr and cm.hasEffectWord(f.effects, "threadsafe") then (return null)
+        return raceInEntry(ent, at, drf.Runner.CALLBACK, facts, set of int ())
+    )
+    def t = m.stripNullable(typeAt(facts, value.span))
+    if value is ast.MemberExpr and t is m.TFn and t.mutThis then ("mut method '" + value.member + "' changes its object") else (null)
+)
+
+# Whether the callee says with `calling` that its callbacks may do more than their types.
+def isForwarded = fn (callee: ast.Expr, sig: m.TFn, scope: mut shared cs.CapScope): bool -> (
+    def f = if callee is ast.IdentExpr then (scope.lookup(callee.name)?.initExpr) else (null)
+    sig.effects.indexOf("calling") >= 0 or (f is ast.FnExpr and not (f.effects?.callingNames otherwise list of string ()).isEmpty())
+)
+
+# A function that declares `io` alone says that only one thread may run it.
+def isOnlyIo = fn (value: ast.Expr, scope: mut shared cs.CapScope): bool -> (
+    def f = if value is ast.IdentExpr then (scope.lookup(value.name)?.initExpr) else (null)
+    f is ast.FnExpr and cm.hasEffectWord(f.effects, "io") and not cm.hasEffectWord(f.effects, "threadsafe")
+)
+
+# Checks the functions that a call passes where the callee asks for a `threadsafe` one.
+export def checkArguments = fn (e: ast.CallExpr, scope: mut shared cs.CapScope, facts: mut shared Facts): void -> (
+    def sig = signatureOf(e, facts) otherwise (return)
+    for i in 0..<e.args.size() do (
+        def pi = cm.paramIndexOf(sig, e.args, i)
+        if pi < 0 then (continue)
+        def expected = m.stripNullable(sig.params.get(pi).paramType)
+        if not (expected is m.TFn) or not isSafe(expected) then (continue)
+        def value = ch.unwrapTransparent(e.args.get(i).value)
+        if env.hasErrorIn(facts.diags, value.span) then (continue)
+        def got = typeAt(facts, value.span)
+        if got is m.TFn and isOnlyIo(value, scope) then (
+            facts.diags.add(env.TypeDiag("E0311", false, esub.threadMismatch(expected, got, isForwarded(e.callee, sig, scope)), value.span))
+            continue
+        )
+        def why = raceInArgument(value, scope, facts)
+        if why != null then (facts.diags.add(env.TypeDiag("E0303", false, "Callback must be threadsafe: " + why, value.span)))
+    )
+)

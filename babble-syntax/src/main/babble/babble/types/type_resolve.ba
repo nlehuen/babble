@@ -5,6 +5,7 @@ def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
 def dims = import("babble/types/dims.ba")
+def cref = import("babble/capabilities/closure_refs.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
@@ -837,6 +838,21 @@ def hasPrivateInit = fn (ce: ast.ClassExpr): bool -> (
     inits == 1 and isPrivate and ce.params.isEmpty()
 )
 
+def keptParams = fn (ce: ast.ClassExpr, params: shared list of m.TFnParam): shared list of m.TFnParam -> (
+    def out = list of m.TFnParam ()
+    if ce.isRecord then (return list())
+    def named = set of string ()
+    for st in ce.body.exprs do (
+        if st is ast.DefExpr and st.value != null and (st.value is ast.FnExpr or st.value is ast.OverloadExpr) then (
+            def free = cref.FreeNames()
+            free.visit(st.value)
+            for n in free.names() do (named.add(n))
+        )
+    )
+    for i in 0..<params.size() do (if not ce.params.get(i).hasBinding and named.contains(params.get(i).name) then (out.add(params.get(i))))
+    freeze(out)
+)
+
 export def registerClassSkeleton = fn (
     nomId: string,
     name: string,
@@ -954,7 +970,7 @@ export def registerClassSkeleton = fn (
         )
     )
     def ctor: shared m.TType = if allCtors.size() == 1 then (primaryCtor) else (m.TOverload(freeze(allCtors)))
-    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor, list(), null, false, freeze(whereDims), hasPrivateInit: hasPrivateInit(ce)))
+    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor, list(), null, false, freeze(whereDims), hasPrivateInit: hasPrivateInit(ce), keptParams: keptParams(ce, primaryCtor.params)))
 )
 
 export def registerInterfaceSkeleton = fn (

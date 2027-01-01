@@ -17,7 +17,9 @@ export def OuterBindingInfo = record (
     name: string,
     ty: m.TType,
     cap: cm.Capability?,
-    isVar: bool
+    isVar: bool,
+    # Whether a callback of a parallel call may borrow it: it belongs to a function around the callback.
+    isLendable: bool = true
 )
 
 # Reject return/break/continue escaping directly out of a parallel branch (stops at nested loops/fns).
@@ -71,12 +73,23 @@ def rootTarget = fn (e: ast.Expr): ast.Expr -> (
         else (e)
 )
 
-# What one branch does with the bindings around the `parallel` block.
-def BranchScan = class (
+# Who runs the code that a scan looks at, and so which mutable values it may read.
+export def Runner = enum (
+    # A branch of `parallel`: the siblings are checked too, so it may read what no sibling writes.
+    def BRANCH
+    # A `fn threadsafe` callback that the callee only borrows: it may read what its function owns (BIP078-D1).
+    def LENT_CALLBACK
+    # Any other function that several threads may run at once.
+    def CALLBACK
+)
+
+# What one branch does with the bindings around the `parallel` block, or a callback with those around it.
+export def BranchScan = class (
     def outer: map of (string, OuterBindingInfo),
     def spanTypes: mut shared map of (string, m.TType),
     def receiverTypes: mut shared map of (int, m.TType),
-    def hierarchy: mut shared sub.NominalHierarchy
+    def hierarchy: mut shared sub.NominalHierarchy,
+    def runner: Runner = Runner.BRANCH
 ) (
     def readOuter: mut set of string = set()
     def mutatedOuter: mut set of string = set()
@@ -103,6 +116,17 @@ def BranchScan = class (
         sig != null and sig.isMutMethod
     )
 
+    private def mayBorrow = fn (info: OuterBindingInfo): bool -> (
+        def cap = info.cap
+        if this.runner != Runner.BRANCH and cap == null then (return true)
+        if not mk.isSend(info.ty, this.hierarchy) then (return false)
+        match this.runner
+            # Several branches may read a `unique` or borrowed Send binding: the checks below keep it unwritten.
+            case Runner.BRANCH then (cap == null or cm.isUnique(cap) or cap == cm.Capability.CONST_BORROWED)
+            case Runner.LENT_CALLBACK then (info.isLendable and cap != null and (cm.isMut(cap) or cap == cm.Capability.CONST_BORROWED))
+            case Runner.CALLBACK then (false)
+    )
+
     private def readName = fn mut shared (name: string, localNames: set of string): void -> (
         if not this.isOuter(name, localNames) then (return)
         this.readOuter.add(name)
@@ -115,9 +139,7 @@ def BranchScan = class (
         def t = m.stripNullable(info.ty)
         if m.isUnknown(t) or t is m.TFn or t is m.TOverload or t is m.TModule or t is m.TTypeValue then (return)
         if mk.isQualSync(info.ty, info.cap, this.hierarchy) then (return)
-        # Several branches may read a `unique` or borrowed Send binding: the checks below keep it unwritten.
-        def cap = info.cap
-        if mk.isSend(info.ty, this.hierarchy) and (cap == null or cm.isUnique(cap) or cap == cm.Capability.CONST_BORROWED) then (return)
+        if this.mayBorrow(info) then (return)
         this.note("captures non-Sync variable '" + name + "'")
     )
 

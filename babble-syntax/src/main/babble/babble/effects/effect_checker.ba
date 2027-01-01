@@ -126,10 +126,10 @@ export def EffectChecker = class (
         )
     )
 
-    private def hasPriorDiagIn = fn (sp: Span): bool -> (
-        for d in this.diags do (
-            if not d.isWarning and d.span.start >= sp.start and d.span.end <= sp.end then (return true)
-        )
+    private def hasPriorDiagIn = fn (sp: Span): bool -> (env.hasErrorIn(this.diags, sp))
+
+    private def isReported = fn (code: string, sp: Span): bool -> (
+        for d in this.diags do (if d.code == code and d.span.start == sp.start and d.span.end == sp.end then (return true))
         false
     )
 
@@ -390,7 +390,7 @@ export def EffectChecker = class (
         def got = this.exprTypeOf(info.fnExpr.span)
         if not (got is m.TFn) then (return)
         def bad = esub.effectMismatch(expected, got, actual)
-        if bad != null then (this.addErr(bad.code, bad.message, sp))
+        if bad != null and not this.isReported(bad.code, sp) then (this.addErr(bad.code, bad.message, sp))
     )
 
     # Checks a function value against the function type that its place declares.
@@ -744,7 +744,7 @@ export def EffectChecker = class (
                     this.addErr("E0302", label + " violates deterministic guarantee: mark function as volatile (or io)", info.fnExpr.span)
                 )
             )
-            if info.prefix.hasThreadsafe and (isUnsafe or readsCaptured) then (
+            if info.prefix.hasThreadsafe and (isUnsafe or readsCaptured) and not this.isReported("E0201", info.fnExpr.span) then (
                 this.addErr("E0201", label + " declared threadsafe violates threadsafe guarantee", info.fnExpr.span)
             )
             if info.prefix.hasNothrow and not em.isNothrow(actual) then (

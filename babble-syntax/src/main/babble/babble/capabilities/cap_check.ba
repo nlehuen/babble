@@ -19,6 +19,7 @@ def cs = import("babble/capabilities/cap_scope.ba")
 def own = import("babble/capabilities/ownership.ba")
 def pc = import("babble/capabilities/pattern_caps.ba")
 def pdrf = import("babble/capabilities/parallel_drf.ba")
+def tcb = import("babble/capabilities/thread_callbacks.ba")
 def lb = import("babble/capabilities/live_borrows.ba")
 def tc = import("babble/capabilities/type_caps.ba")
 
@@ -61,6 +62,7 @@ export def CapChecker = class (
     private var currentRetType: shared m.TType = m.T_UNKNOWN
     # Whether the function says `shared` or `unique` of what it returns.
     private var ownsResult: bool = false
+    private def facts: mut shared tcb.Facts = tcb.Facts(this.spanTypes, this.receiverTypes, this.hierarchy, this.diags)
     private def typeCaps: mut shared tc.TypeCaps = tc.TypeCaps(this.diags)
     private var heap: mut shared ah.AliasHeap = ah.AliasHeap()
     # Values already computed for the call or operator around the current expression.
@@ -457,6 +459,7 @@ export def CapChecker = class (
             )
             case is ast.FnExpr then (
                 this.checkFnExpr(expr, scope, false)
+                tcb.checkDeclared(expr, "Function", scope, this.facts)
                 this.lastExprRef = this.closureRef(expr, scope)
                 this.recordExprCap(expr.span, this.closureCap(expr, scope))
             )
@@ -564,7 +567,11 @@ export def CapChecker = class (
                 this.recordReceiverCap(expr.span, recCap)
                 recCap
             )
-            case is ast.CallExpr then (this.checkCallExpr(expr, scope))
+            case is ast.CallExpr then (
+                def cap = this.checkCallExpr(expr, scope)
+                tcb.checkArguments(expr, scope, this.facts)
+                cap
+            )
             case is ast.AssignExpr then (this.checkAssignExpr(expr, scope))
             case is ast.IfExpr then (
                 this.checkExpr(expr.test, scope, false)
@@ -667,6 +674,8 @@ export def CapChecker = class (
                     cm.Capability.CONST_SHARED
                 ) else if m.isSeq(itT) and m.isSeq(elemT) and not m.isRank1Seq(m.stripNullable(itT)) then (
                     cm.Capability.CONST_BORROWED
+                ) else if ch.lentElement(itT) != null then (
+                    ch.lentElement(itT)
                 ) else if itCap != null and cm.isConst(itCap) then (
                     cm.Capability.CONST_SHARED
                 ) else (
@@ -937,6 +946,7 @@ export def CapChecker = class (
             match val
                 case is ast.FnExpr then (
                     this.checkFnExpr(val, scope, this.inClassBody)
+                    if not this.inClassBody then (tcb.checkDeclared(val, "Function " + e.name, scope, this.facts))
                     if scope.parent != null and not this.inClassBody then (valRef = this.closureRef(val, scope))
                     def made = if this.inClassBody then (null) else (this.closureCap(val, scope))
                     valCap = made otherwise cm.Capability.CONST_SHARED
@@ -1188,6 +1198,32 @@ export def CapChecker = class (
         this.hasThis = savedHasThis
         this.inInit = savedInit
         this.thisMut = savedMut
+    )
+
+    # An object borrows the arguments that its methods name (BIP032).
+    private def keepArguments = fn mut shared (e: ast.CallExpr, made: ah.ValueRef, info: sub.NominalInfo, refs: list of ah.ValueRef): cm.Capability? -> (
+        def ctor = info.ctor
+        if not (ctor is m.TFn) then (return null)
+        var cap: cm.Capability? = null
+        for i in 0..<e.args.size() do (
+            def pi = cm.paramIndexOf(ctor, e.args, i)
+            def t = this.exprTypeOf(e.args.get(i).value.span)
+            if pi < 0 or m.isUnknown(t) or this.isImmutable(t) then (continue)
+            def p = ctor.params.get(pi)
+            if not mk.borrowsParam(info, p.name) then (continue)
+            this.heap.writeElem(made, refs.get(i))
+            cap = if cm.isMut(cap otherwise cm.Capability.CONST_BORROWED) or p.cap.startsWith("mut") or mk.changesItself(info) then (cm.Capability.MUT_BORROWED) else (cm.Capability.CONST_BORROWED)
+        )
+        cap
+    )
+
+    # What a closure hands back of the variables around it has a second reference from now on.
+    private def aliasReturned = fn mut shared (f: ast.FnExpr?, scope: mut shared CapScope): void -> (
+        if f == null then (return)
+        for name in cr.returnedCaptures(f) do (
+            def ent = scope.lookupNonMember(name)
+            if ent != null and not ent.moved and not m.isUnknown(ent.ty) and not this.isImmutable(ent.ty) then (this.heap.addAlias(ent.ref, true))
+        )
     )
 
     # The literal of the function that `callee` names.
@@ -1509,6 +1545,11 @@ export def CapChecker = class (
                     if shape != null and k >= 0 and a.label == null and not a.spread then (this.checkElement(a.value, frozenArgCaps.get(i), frozenArgRefs.get(i), shape, k, scope))
                 )
             )
+            def lentElem = if resT == tr.extractIterableElem(recT, this.hierarchy) and not mk.isDeeplyImmutable(resT, this.hierarchy) then (ch.lentElement(recT)) else (null)
+            if lentElem != null then (
+                this.lastExprRef = this.heap.readElem(recvRef)
+                return this.recordExprCap(e.span, lentElem)
+            )
             if ch.readsFrozenElement(recT, resT, this.hierarchy) then (
                 this.lastExprRef = this.heap.allocate(e.span.start, ah.Ownership.SHARED)
                 return this.recordExprCap(e.span, cm.Capability.CONST_SHARED)
@@ -1580,6 +1621,7 @@ export def CapChecker = class (
             this.checkFnArgCaps(calleeT, e.args, frozenArgCaps2, frozenArgRefs2, scope)
             ct.checkFnCallExclusivity(this.heap, calleeRef, false, e.callee, literal?.effects?.callingNames otherwise list(), this.deepParamsOf(literal), calleeT, e.args, frozenArgRefs2, this.spanTypes, this.source, this.hierarchy, this.diags)
             this.checkOmittedDefaults(e.callee, calleeT, e.args, frozenArgRefs2, scope)
+            if not discarded then (this.aliasReturned(literal, scope))
             def handedBack = if discarded then (null) else (this.resultOf(literal, calleeT, e.args, frozenArgRefs2, ah.EMPTY_REF))
             if calleeT.retCap.length() > 0 then (
                 def rc = cm.fromDisplay(calleeT.retCap)
@@ -1606,7 +1648,11 @@ export def CapChecker = class (
                 return this.recordExprCap(e.span, captured)
             )
             def made = if calleeT.target is m.TNominal then (this.hierarchy.lookup(calleeT.target.id)) else (null)
-            if made != null then (this.storeFields(this.lastExprRef, made, e.args, frozenArgRefs2))
+            if made != null then (
+                this.storeFields(this.lastExprRef, made, e.args, frozenArgRefs2)
+                def lent = this.keepArguments(e, this.lastExprRef, made, frozenArgRefs2)
+                if lent != null then (return this.recordExprCap(e.span, lent))
+            )
             return this.recordExprCap(e.span, cap)
         )
         if mk.isDeeplyImmutable(resT, this.hierarchy) then (
@@ -1720,8 +1766,10 @@ export def CapChecker = class (
             return
         )
         if kind == cm.TransferKind.MOVE then (
+            def holder = lb.conflictOf(this.heap, ref, ref.sourceBinding otherwise "", this.currentLiveAfter, this.inFlight, scope)
             def why = this.heap.sharingOf(ref, this.pinned(scope))
-            if why != null then (this.err("Argument for unique parameter " + p.name + " must be unique: " + why, value.span))
+            # `take(move(a))` was checked at the `move`.
+            if env.hasErrorIn(this.diags, value.span) then () else if holder != null then (this.err("Cannot move: value is borrowed by " + holder, value.span)) else if why != null then (this.err("Argument for unique parameter " + p.name + " must be unique: " + why, value.span))
             def name = ref.sourceBinding
             def ent = if name != null then (scope.lookup(name)) else (null)
             if ent != null then (ent.moved = true)

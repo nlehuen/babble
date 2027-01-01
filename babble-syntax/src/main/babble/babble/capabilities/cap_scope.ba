@@ -75,6 +75,8 @@ export def CapScope = class (def parent: mut shared CapScope?, def isFunction: b
         this.isFunction or this.parent.isCaptured(name)
     )
 
+    def isInFunction = fn (): bool -> (this.isFunction or (this.parent?.isInFunction() otherwise false))
+
     # Whether the file itself binds `name`, outside every function and block.
     def isFileLevel = fn (name: string): bool -> (
         if this.entries.containsKey(name) then (return this.parent == null)

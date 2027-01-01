@@ -13,7 +13,6 @@ def take = fn (c: mut unique C): mut unique C -> (c)
 ## An exception keeps the write to a narrowed field
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def c = C(1, "abc")
 if c.name != null then (
@@ -33,7 +32,6 @@ error[E0212]: Not a scope: c.name
 ## A `finally` block sees the writes of the `catch` block
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def c = C(1, "abc")
 if c.name != null then (
@@ -52,7 +50,6 @@ error[E0212]: Not a scope: c.name
 ## A callback writes to a narrowed field
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def run = fn calling f (f: fn mut (): int): int -> (f())
 def c = C(1, "abc")
@@ -108,7 +105,7 @@ error[E0312]: Cannot transfer mut shared to const shared (local b)
 ## Rest arguments are lent, not given
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def K = class (c: shared C)
 def give = fn (xs: C...): shared C -> (for x in xs do (return x); throw exception(""))
@@ -157,7 +154,6 @@ println(give(C(7, null)).v)
 ## A closure that returns a captured object aliases it
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Keep = class (c: mut C)
 def main = fn io (): void -> (
@@ -187,7 +183,6 @@ error[E0234]: Impossible null comparison: non-nullable Keep cannot be null (alwa
 ## A closure at the top level uses the borrow it names
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def poke = fn io (c: mut C) -> (c.v = 2)
 def a = C(1, null)
@@ -208,7 +203,6 @@ error[E0306]: Cannot move: value is borrowed by b
 ## An object borrows the constructor arguments its methods name
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (c: C) ( def get = fn volatile () -> (c.v) )
 def a = C(1, null)
@@ -230,7 +224,6 @@ error[E0306]: Cannot move: value is borrowed by b
 ## An object with a borrowed constructor argument is not immutable
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (c: list of int) ( def size = fn volatile () -> (c.size()) )
 def Keep = class (b: shared Box) ( def size = fn volatile () -> (b.size()) )

@@ -59,7 +59,7 @@ error[E0306]: Exclusivity error: mut target a aliases argument fn(_r,_c,t)->(t.a
 ## A row cannot leave the callback
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def a = array of int (2, 2)
 def kept = list of (slice of int) ()
 par.forEachSliceMut(a, fn (_i, x) -> (kept.add(x)), threads: 1)
@@ -82,7 +82,7 @@ error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
 ## A callback cannot count in a local of its caller
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def a = array of int (2, 2)
 var total = 0
 par.forEachSliceMut(a, fn (i, x) -> (total += i; x.at(0) = i))

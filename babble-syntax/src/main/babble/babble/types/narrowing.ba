@@ -87,6 +87,20 @@ export def setNonNullForExpr = fn (
     )
 )
 
+# Narrows the field chain `key` of `e` for as long as nothing may write its `var` fields.
+export def setChainNarrowed = fn (
+    e: ast.Expr,
+    key: string,
+    ty: shared m.TType,
+    scope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy
+): void -> (
+    match if key == "this" then (1) else (classifyFieldChain(e, scope, h))
+        case 1 then (scope.setNarrowed(key, ty))
+        case 2 then (scope.setVarFieldNarrowed(key, ty))
+        else ()
+)
+
 def isPrimitiveOrStringArg = fn (t: shared m.TType): bool -> (
     if not (t is m.TPrim) then (return false)
     t.name != "any" and t.name != "exception" and t.name != "null" and t.name != "void" and t.name != "nothing"
@@ -142,6 +156,14 @@ export def isMutationFreeCallForVarFields = fn (
     # A calling function also does what its callbacks do.
     for t in argTypes do (
         if t is m.TFn and (t.mutThis or t.effects.indexOf("io") >= 0 or t.effects.indexOf("volatile") >= 0) then (return false)
+    )
+    # The type of a function without declared effects does not say what it writes.
+    for a in call.args do (
+        def arg = se.unwrapSingleBlock(a.value)
+        if arg is ast.FnExpr then (
+            def writes = scope.writesOf(arg.span.start)
+            if writes != null and not writes.isEmpty() then (return false)
+        )
     )
     if callee is ast.IdentExpr then (
         def b = scope.lookupBindingConst(callee.name)
@@ -290,6 +312,8 @@ export def applyConditionNarrowing = fn io (
                 def reassignedInRight = set of string ()
                 collectAssignedVars(cond.right, reassignedInRight)
                 for nm in reassignedInRight do (targetScope.clearNarrowed(nm))
+                def writes = targetScope.writesOf(cond.right.span.start)
+                if writes != null then (targetScope.forget(writes))
                 applyConditionNarrowing(cond.right, truthy, targetScope, h, diags)
             )
         )
