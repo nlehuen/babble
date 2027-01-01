@@ -520,7 +520,8 @@ public final class AxiomRegistry {
             return false;
         }
         return effectLiskovViolationCache.computeIfAbsent(
-                new ClassPair(sub, sup), p -> computeViolatesSupertypeEffects(p.sub(), p.sup()));
+                new ClassPair(sub, sup),
+                p -> computeCuratedViolatesSupertypeEffects(p.sub(), p.sup()));
     }
 
     /**
@@ -597,59 +598,6 @@ public final class AxiomRegistry {
             for (Class<?> itf : cur.getInterfaces()) {
                 if (visited.add(itf)) {
                     queue.add(itf);
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean computeViolatesSupertypeEffects(Class<?> sub, Class<?> sup) {
-        if (computeCuratedViolatesSupertypeEffects(sub, sup)) {
-            return true;
-        }
-        if (!isEmpty()
-                && sup != Object.class
-                && !sup.isInterface()
-                && !Modifier.isAbstract(sup.getModifiers())) {
-            for (Class<?> c = sub;
-                    c != null && c != sup && sup.isAssignableFrom(c);
-                    c = c.getSuperclass()) {
-                for (Method subM : c.getDeclaredMethods()) {
-                    int mods = subM.getModifiers();
-                    if (!Modifier.isPublic(mods)
-                            || Modifier.isStatic(mods)
-                            || subM.isBridge()
-                            || subM.isSynthetic()) {
-                        continue;
-                    }
-                    Method supM;
-                    try {
-                        supM = sup.getMethod(subM.getName(), subM.getParameterTypes());
-                    } catch (NoSuchMethodException ignored) {
-                        continue;
-                    }
-                    if (supM.getDeclaringClass() == Object.class) {
-                        continue;
-                    }
-                    AxiomData.MemberAxiom supCurated = methodAxiom(sup, supM.getName(), supM);
-                    if (supCurated != null && !supCurated.inferredEffects()) {
-                        continue;
-                    }
-                    BytecodeEffectAnalyzer.Result supRes =
-                            BytecodeEffectAnalyzer.analyze(supM, this);
-                    if (supRes == BytecodeEffectAnalyzer.Result.UNCONSTRAINED) {
-                        continue;
-                    }
-                    BytecodeEffectAnalyzer.Result subRes =
-                            BytecodeEffectAnalyzer.analyze(subM, this);
-                    if (subRes != BytecodeEffectAnalyzer.Result.UNCONSTRAINED
-                            && isStrictlyWeaker(
-                                    subRes.effects(),
-                                    subRes.mutReceiver(),
-                                    supRes.effects(),
-                                    supRes.mutReceiver())) {
-                        return true;
-                    }
                 }
             }
         }

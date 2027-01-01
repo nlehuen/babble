@@ -548,21 +548,16 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (local unfrozen)
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-## Upcasting PatternSyntaxException to Throwable must not run io getMessage in pure nothrow fn (BIP032 round 22)
+## Throwable.getMessage is trusted to be pure on every Java exception
+
+`PatternSyntaxException.getMessage` builds its text. Bytecode analysis cannot prove it pure, so the axiom stays trusted (`BIP054-D5`).
 
 ```babble
 # skip babblebabble: uses Java classes
+# skip wasm: not portable: java.util.regex.PatternSyntaxException
 def e: java.lang.Throwable = java.util.regex.PatternSyntaxException("bad", "[", 0)
-def pureNothrow = fn nothrow (t: java.lang.Throwable): string? -> (t.getMessage())
-println(pureNothrow(e))
-```
-
-```diagnostic
-error[E0412]: Type error: expected java.lang.Throwable, got java.util.regex.PatternSyntaxException
-  --> <input>:1:30
-   |
- 1 | def e: java.lang.Throwable = java.util.regex.PatternSyntaxException("bad", "[", 0)
-   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+def message = fn nothrow (t: java.lang.Throwable): string? -> (t.getMessage())
+assert(message(e)!.startsWith("bad near index 0"))
 ```
 
 ## TreeMap.firstEntry must not yield a unique freezable entry aliasing live mutable values (BIP032 round 22)

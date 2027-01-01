@@ -366,10 +366,14 @@ public final class AxiomDumper {
             JavaCallProfile profile,
             AxiomData.MemberAxiom curated,
             boolean returnNonNull) {
+        boolean closed = JavaFactClassifier.isClosed(exec);
+        // Without an axiom, the facts of an open method hold only where its body is known to run
+        // (BIP054-D8).
+        boolean inferred = curated == null || curated.inferredEffects();
         JavaFactTiers facts =
                 new JavaFactTiers(() ->
                         JavaFactClassifier.classify(
-                                exec, profile, curated, returnNonNull, true, null));
+                                exec, profile, curated, returnNonNull, inferred, true, null));
         for (JavaFactTiers.Tier tier : JavaFactTiers.Tier.values()) {
             String labels =
                     facts.factsOf(tier).stream()
@@ -377,7 +381,9 @@ public final class AxiomDumper {
                             .collect(Collectors.joining(", "));
             if (!labels.isEmpty()) {
                 sb.append("    # ").append(tier.name().toLowerCase(Locale.ROOT));
-                if (tier == JavaFactTiers.Tier.TRUSTED && !JavaFactClassifier.isClosed(exec)) {
+                if (!closed && inferred) {
+                    sb.append(" (only on an object built in the same function)");
+                } else if (!closed && tier == JavaFactTiers.Tier.TRUSTED) {
                     sb.append(" (a subclass may override it)");
                 }
                 sb.append(": ").append(labels).append("\n");

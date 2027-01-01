@@ -422,13 +422,22 @@ public class BytecodeEffectAnalyzerTestCase {
         Assertions.assertTrue(res.view());
         Assertions.assertTrue(res.returnNonNull());
 
+        org.babblelang.analysis.BuiltinAxioms swNonNull =
+                org.babblelang.analysis.BuiltinAxioms.fromSource(
+                        """
+                        axiom java.io.StringWriter: class (
+                            def getBuffer: fn ...: java.lang.StringBuffer!
+                        )
+                        """,
+                        "sw_nonnull.ba");
         String swDump =
                 org.babblelang.analysis.interop.AxiomDumper.dumpClass(
-                        java.io.StringWriter.class, std.registry());
+                        java.io.StringWriter.class, swNonNull.registry());
         Assertions.assertTrue(
                 swDump.contains(
                         "# curated nullness, inferred effects\n"
-                                + "    # trusted (a subclass may override it): no io, deterministic, nothrow, terminating, threadsafe, receiver not mutated, receiver not kept, result views the receiver, non-null result\n"
+                                + "    # verified (only on an object built in the same function): no io, deterministic, nothrow, terminating, threadsafe, receiver not mutated, receiver not kept, result views the receiver\n"
+                                + "    # trusted (only on an object built in the same function): non-null result\n"
                                 + "    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
                 swDump);
         Assertions.assertEquals(

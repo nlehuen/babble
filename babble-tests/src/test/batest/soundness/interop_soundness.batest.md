@@ -687,7 +687,7 @@ error[E0201]: Type error: expected string, got string?
 # skip babblebabble: expects an error outside the portable checker's scope
 def pb = java.lang.ProcessBuilder("echo")
 def d: java.io.File = pb.directory()
-println(d.getName())
+println(d == d)
 ```
 
 ```diagnostic
@@ -1517,4 +1517,34 @@ error[E0302]: Function f violates deterministic guarantee: mark function as vola
    |
  1 | def f = fn (m: java.util.IdentityHashMap of (string, int), n: int): bool -> (m.containsKey("a" + n))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## A pure base method may be overridden by an impure one
+
+```babble
+# skip babblebabble: uses Babble's own Java classes
+def fixtures = import("org.babblelang.tests").escape.AxiomSoundnessFixtures
+def f = fn (p: fixtures.ConcreteOpenParent): int -> ( p.pureInBase(1) )
+def child: fixtures.ConcreteOpenParent = fixtures.ImpureOverridingChild()
+println(f(child))
+```
+
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:2:9
+   |
+ 2 | def f = fn (p: fixtures.ConcreteOpenParent): int -> ( p.pureInBase(1) )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0304]: Borrowed parameter p escapes via Java method call: mark parameter as shared p
+  --> <input>:2:55
+   |
+ 2 | def f = fn (p: fixtures.ConcreteOpenParent): int -> ( p.pureInBase(1) )
+   |                                                       ^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot call mut method pureInBase on const borrowed value
+  --> <input>:2:55
+   |
+ 2 | def f = fn (p: fixtures.ConcreteOpenParent): int -> ( p.pureInBase(1) )
+   |                                                       ^^^^^^^^^^^^^^^
 ```

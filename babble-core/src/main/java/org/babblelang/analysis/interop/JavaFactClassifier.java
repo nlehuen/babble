@@ -36,11 +36,15 @@ public final class JavaFactClassifier {
             JavaCallProfile profile,
             AxiomData.MemberAxiom axiom,
             boolean returnNonNull,
+            boolean exactReceiver,
             boolean bytecodeAnalysis,
             ClassLoader loader) {
         Set<JavaFact> stated = stated(exec, profile, axiom, returnNonNull);
         Set<JavaFact> proved =
-                stated.isEmpty() || exec == null || !bytecodeAnalysis || !isClosed(exec)
+                stated.isEmpty()
+                                || exec == null
+                                || !bytecodeAnalysis
+                                || !(exactReceiver || isClosed(exec))
                         ? Set.of()
                         : proved(
                                 exec,

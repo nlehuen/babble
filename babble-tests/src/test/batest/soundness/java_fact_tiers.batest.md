@@ -157,3 +157,74 @@ error[E0501]: Function compareTo violates pure guarantee of axiom java.lang.Comp
    |
    = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 ```
+
+## A parameter's Java class may be a subclass, so its bytecode proves nothing
+
+Only objects built in the same function have a known class (`BIP054-D8`).
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def f = fn (t: java.util.StringTokenizer): int -> ( t.countTokens() )
+```
+
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:9
+   |
+ 1 | def f = fn (t: java.util.StringTokenizer): int -> ( t.countTokens() )
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0304]: Borrowed parameter t escapes via Java method call: mark parameter as shared t
+  --> <input>:1:53
+   |
+ 1 | def f = fn (t: java.util.StringTokenizer): int -> ( t.countTokens() )
+   |                                                     ^^^^^^^^^^^^^^^
+
+error[E0306]: Cannot call mut method countTokens on const borrowed value
+  --> <input>:1:53
+   |
+ 1 | def f = fn (t: java.util.StringTokenizer): int -> ( t.countTokens() )
+   |                                                     ^^^^^^^^^^^^^^^
+```
+
+## An object built in the same function keeps what its bytecode proves
+
+```babble
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.util.StringTokenizer
+def count = fn (s: string): int -> (
+    var t = java.util.StringTokenizer(s)
+    if s.isEmpty() then ( t = java.util.StringTokenizer("none") )
+    t.countTokens()
+)
+assert(count("a b c") == 3 and count("") == 1)
+```
+
+## A receiver that may come from elsewhere has no known class
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def count = fn (s: string, other: shared java.util.StringTokenizer): int -> (
+    var t = java.util.StringTokenizer(s)
+    if s.isEmpty() then ( t = other )
+    t.countTokens()
+)
+```
+
+```diagnostic
+error[E0301]: Function count violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:13
+   |
+ 1 | | def count = fn (s: string, other: shared java.util.StringTokenizer): int -> (
+ 2 | |     var t = java.util.StringTokenizer(s)
+ 3 | |     if s.isEmpty() then ( t = other )
+ 4 | |     t.countTokens()
+ 5 | | )
+   | |^
+
+error[E0306]: Cannot call mut method countTokens on const borrowed value
+  --> <input>:4:5
+   |
+ 4 |     t.countTokens()
+   |     ^^^^^^^^^^^^^^^
+```

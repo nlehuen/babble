@@ -278,6 +278,9 @@ public final class BytecodeEffectAnalyzer {
 
     private static final ClassLoader NULL_LOADER_SENTINEL = new ClassLoader(null) {};
 
+    private static final MethodKey STRING_VALUE_OF =
+            new MethodKey("java/lang/String", "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;");
+
     private BytecodeEffectAnalyzer() {}
 
     /** Whether a string concatenation has an operand whose {@code toString()} may run any code. */
@@ -1067,13 +1070,16 @@ public final class BytecodeEffectAnalyzer {
                     String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
                     if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
                         // Pure, except that it calls toString() on object operands. javac 19+
-                        // compiles that call as String.valueOf; older class files leave it here,
-                        // where the axiom for Object.toString is trusted.
-                        if (axioms.isEmpty() && callsToString(indy)) {
-                            hermetic = false;
-                            deterministic = false;
-                            mayThrowAt[i] = true;
-                            terminating = false;
+                        // compiles that call as String.valueOf; older class files leave it here.
+                        if (callsToString(indy)) {
+                            Result text =
+                                    resolveCalleeResult(
+                                            Opcode.INVOKESTATIC, STRING_VALUE_OF, reasons);
+                            EffectSet te = (text != null ? text : Result.UNCONSTRAINED).effects();
+                            hermetic &= te.isHermetic();
+                            deterministic &= te.isDeterministic();
+                            mayThrowAt[i] |= !te.isNothrow();
+                            terminating &= te.terminating();
                             reasons.add("toString() of a concatenated object");
                         }
                     } else if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {

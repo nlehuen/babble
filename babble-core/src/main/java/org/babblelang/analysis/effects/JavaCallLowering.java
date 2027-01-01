@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.interop.JavaCapabilityEnv;
+import org.babblelang.analysis.interop.JavaEffectResolver;
 import org.babblelang.analysis.model.CallContract;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
@@ -59,6 +60,44 @@ final class JavaCallLowering {
         return ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
     }
 
+    /**
+     * Whether calling {@code m} on {@code receiver} runs that very body: every object the receiver
+     * may be was constructed in this function, as an instance of a class that does not override
+     * {@code m} ({@code BIP054-D8}).
+     */
+    private static boolean runsExactly(EffectChecker ec, Method m, ValueRef receiver) {
+        if (receiver == null || receiver.nodes().isEmpty()) {
+            return false;
+        }
+        for (AliasHeapModel.NodeId node : receiver.nodes()) {
+            Class<?> built =
+                    node instanceof AliasHeapModel.NodeId.AllocSite site
+                            ? ec.constructedJavaClasses.get(site.typedNodeId())
+                            : null;
+            if (built == null
+                    || !m.equals(
+                            JavaEffectResolver.lookupPublicMethod(
+                                    built, m.getName(), m.getParameterTypes()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether the call may run an override of the method it names, in a class unknown here. */
+    private static boolean mayRunOverride(
+            EffectChecker ec,
+            Class<?> owner,
+            String methodName,
+            Class<?>[] paramTypes,
+            ValueRef receiver) {
+        if (owner == null || paramTypes == null || "<init>".equals(methodName)) {
+            return false;
+        }
+        Method m = JavaEffectResolver.lookupPublicMethod(owner, methodName, paramTypes);
+        return m != null && !JavaEffectResolver.isClosed(m) && !runsExactly(ec, m, receiver);
+    }
+
     static EvalResult evalResolvedCollectionMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -75,7 +114,8 @@ final class JavaCallLowering {
             ValueRef[] argRefs,
             Type resType) {
         JavaCallProfile profile =
-                ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
+                ec.javaResolver.resolveJavaMethodProfile(
+                        m.getDeclaringClass(), m.getName(), m, runsExactly(ec, m, recvRef));
         return applyJavaCall(
                 ec,
                 w,
@@ -187,7 +227,8 @@ final class JavaCallLowering {
             ValueRef[] argRefs,
             Type resType) {
         JavaCallProfile profile =
-                ec.javaResolver.resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm);
+                ec.javaResolver.resolveJavaMethodProfile(
+                        rm.getDeclaringClass(), rm.getName(), rm, runsExactly(ec, rm, recvRef));
         TypedExpr instanceRecv = Modifier.isStatic(rm.getModifiers()) ? null : receiverExpr;
         return applyJavaCall(
                 ec,
@@ -281,6 +322,7 @@ final class JavaCallLowering {
             Type resType) {
         JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(rc.getDeclaringClass(), rc);
+        ec.constructedJavaClasses.put(call.nodeId(), rc.getDeclaringClass());
         if (w.thrownJavaConstructors.contains(call.nodeId())) {
             profile = profile.asTerminating();
         }
@@ -516,7 +558,10 @@ final class JavaCallLowering {
         effects = applyStringCharSequenceEffects(ec, w, owner, methodName, argExprs, effects);
         boolean throwsJavaError =
                 !profile.effects().isNothrow()
-                        && ec.javaResolver.throwsJavaError(owner, methodName, javaParamTypes);
+                        && (ec.javaResolver.throwsJavaError(owner, methodName, javaParamTypes)
+                                || (profile.effects().isUnconstrained()
+                                        && mayRunOverride(
+                                                ec, owner, methodName, javaParamTypes, recvRef)));
 
         boolean borrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =

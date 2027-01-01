@@ -16,6 +16,7 @@ import org.babblelang.analysis.interop.AxiomDisproof;
 import org.babblelang.analysis.interop.AxiomDumper;
 import org.babblelang.analysis.interop.AxiomRegistry;
 import org.babblelang.analysis.interop.BytecodeEffectAnalyzer;
+import org.babblelang.analysis.model.EffectSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -272,11 +273,12 @@ public class JavaFactTiersTestCase {
     }
 
     @Test
-    public void overridableAndInterfaceFactsAreTrusted() {
+    public void overridableAndInterfaceFactsSayWhenTheyHold() {
         AxiomRegistry std = AxiomRegistry.standard();
         String open = member(Facts.class, std, "sometimesWrites");
-        Assertions.assertTrue(open.contains("# trusted (a subclass may override it): "), open);
-        Assertions.assertFalse(open.contains("# verified"), open);
+        Assertions.assertTrue(
+                open.contains("# verified (only on an object built in the same function): "), open);
+        Assertions.assertFalse(open.contains("# trusted"), open);
         String closed = member(Facts.class, std, "writesThroughHelper");
         Assertions.assertTrue(closed.contains("# verified: "), closed);
         String iface = member(java.util.Comparator.class, std, "compare");
@@ -302,14 +304,23 @@ public class JavaFactTiersTestCase {
         String joins = member(Facts.class, AxiomRegistry.standard(), "joins");
         Assertions.assertTrue(joins.contains("# trusted: no io"), joins);
         // Older class files leave o.toString() to StringConcatFactory.
-        Assertions.assertFalse(concatenates(Object.class).effects().isHermetic());
-        Assertions.assertTrue(concatenates(String.class).effects().isHermetic());
-        Assertions.assertTrue(concatenates(Integer.class).effects().isHermetic());
-        Assertions.assertTrue(concatenates(int.class).effects().isHermetic());
+        AxiomRegistry none = AxiomRegistry.EMPTY;
+        Assertions.assertFalse(concatenates(Object.class, none).effects().isHermetic());
+        Assertions.assertTrue(concatenates(String.class, none).effects().isHermetic());
+        Assertions.assertTrue(concatenates(Integer.class, none).effects().isHermetic());
+        Assertions.assertTrue(concatenates(int.class, none).effects().isHermetic());
+        // With the axioms, both spellings get the same contract.
+        AxiomRegistry std = AxiomRegistry.standard();
+        EffectSet trusted = concatenates(Object.class, std).effects();
+        Assertions.assertTrue(trusted.isHermetic());
+        Assertions.assertFalse(trusted.isDeterministic());
+        Assertions.assertFalse(trusted.isNothrow());
+        Assertions.assertTrue(concatenates(String.class, std).effects().isDeterministic());
     }
 
-    /** What is proved, without axioms, of a method that concatenates its parameter as is. */
-    private static BytecodeEffectAnalyzer.Result concatenates(Class<?> operand) throws Exception {
+    /** What is inferred of a method that concatenates its parameter as is. */
+    private static BytecodeEffectAnalyzer.Result concatenates(
+            Class<?> operand, AxiomRegistry axioms) throws Exception {
         ClassDesc type = operand.describeConstable().orElseThrow();
         ClassDesc owner = ClassDesc.of("Joins");
         DirectMethodHandleDesc concat =
@@ -349,6 +360,6 @@ public class JavaFactTiersTestCase {
                     }
                 };
         return BytecodeEffectAnalyzer.analyze(
-                loader.loadClass("Joins").getMethod("join", operand), AxiomRegistry.EMPTY, loader);
+                loader.loadClass("Joins").getMethod("join", operand), axioms, loader);
     }
 }

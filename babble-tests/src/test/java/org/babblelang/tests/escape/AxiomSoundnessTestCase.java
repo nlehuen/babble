@@ -375,9 +375,10 @@ public class AxiomSoundnessTestCase {
                 BytecodeEffectAnalyzer.Result.UNCONSTRAINED,
                 BytecodeEffectAnalyzer.analyze(abstractTemplate, reg));
 
-        // Concrete subclass overriding ConcreteOpenParent.pureInBase with impure effects is caught
-        // by AxiomRegistry.violatesSupertypeEffects (J1/J3).
-        Assertions.assertTrue(
+        // A concrete subclass may override ConcreteOpenParent.pureInBase with impure effects, so
+        // no contract relies on the parent's body (BIP054-I3, java_fact_tiers.batest.md), and the
+        // subclass stays usable as its parent (J1/J3).
+        Assertions.assertFalse(
                 reg.violatesSupertypeEffects(
                         AxiomSoundnessFixtures.ImpureOverridingChild.class,
                         AxiomSoundnessFixtures.ConcreteOpenParent.class));
