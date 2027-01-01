@@ -150,6 +150,59 @@
             </build>
         </profile>
         <profile>
+            <!-- BIP032-I3: generate programs and check them in every mode. After `mvn install -DskipTests`:
+                 mvn -Pescape -pl babble-tests exec:exec@escape-soak -Descape.seconds=300 -Descape.seed=7 -->
+            <id>escape</id>
+            <properties>
+                <escape.seed>20261124</escape.seed>
+                <escape.seconds>60</escape.seconds>
+                <escape.maxCases>0</escape.maxCases>
+                <escape.surfaces>all</escape.surfaces>
+                <!-- Instead of surfaces: program, corpus, contract, attack-types, attack-ownership... -->
+                <escape.layers />
+                <!-- Replays one case, such as contract:183. -->
+                <escape.case />
+                <escape.outDir>${project.build.directory}/escape-repros</escape.outDir>
+                <escape.timeoutMs>20000</escape.timeoutMs>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>escape-soak</id>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>${java.home}/bin/java</executable>
+                                    <classpathScope>test</classpathScope>
+                                    <arguments>
+                                        <!-- C2 otherwise drops the message of a hot exception. -->
+                                        <argument>-XX:-OmitStackTraceInFastThrow</argument>
+                                        <argument>-Dbabble.repoRoot=${babble.repoRoot}</argument>
+                                        <argument>-Descape.seed=${escape.seed}</argument>
+                                        <argument>-Descape.seconds=${escape.seconds}</argument>
+                                        <argument>-Descape.maxCases=${escape.maxCases}</argument>
+                                        <argument>-Descape.surfaces=${escape.surfaces}</argument>
+                                        <argument>-Descape.layers=${escape.layers}</argument>
+                                        <argument>-Descape.case=${escape.case}</argument>
+                                        <argument>-Descape.outDir=${escape.outDir}</argument>
+                                        <argument>-Descape.timeoutMs=${escape.timeoutMs}</argument>
+                                        <argument>-classpath</argument>
+                                        <classpath />
+                                        <argument>org.babblelang.tests.escape.EscapeSoakRunner</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>batest</id>
             <build>
                 <plugins>
