@@ -1,6 +1,6 @@
-# Internal Layer 3: Host-backed testing utilities (tempDir, snapshots, CLI runner) (BIP088-D1, D4).
-# Parameterized over io.Fs and time.Clock so std/test/host.ba stays portable while
-# .jvm.ba and .wasm-js.ba supply ambient host defaults.
+# Host-backed testing utilities for temporary directories, golden snapshots, and CLI test execution.
+#
+# Parameterized over `Fs` and `Clock` so portable callers can inject fakes while JVM and `wasm-js` overlays supply ambient defaults.
 
 def test = import("std/test")
 def cli = import("std/cli")
@@ -26,7 +26,11 @@ def sanitizeName = fn (raw: string): string -> (
     if out.length() == 0 then ("snapshot") else (out)
 )
 
-export def removeRecursive = fn io (fs: io.Fs, path: string): void -> (
+# Recursively deletes file or directory `path` via `fs` (no-op if it does not exist).
+export def removeRecursive = fn io (
+    fs: io.Fs,     # Filesystem capability.
+    path: string,  # File or directory path to remove.
+): void -> (
     if not fs.exists(path) then (return)
     if fs.isDir(path) then (
         def entries = fs.listDir(path)
@@ -39,10 +43,11 @@ export def removeRecursive = fn io (fs: io.Fs, path: string): void -> (
     def _ = fs.remove(path)
 )
 
+# Atomically creates a unique temporary directory under `baseDir` and returns its path.
 export def createTempDir = fn io (
-    fs: io.Fs,
-    clk: time.Clock,
-    baseDir: string = "/tmp"
+    fs: io.Fs,                 # Filesystem capability.
+    clk: time.Clock,           # Clock used to diversify directory names.
+    baseDir: string = "/tmp",  # Parent directory for temporary test folders.
 ): string -> (
     fs.mkdirs(baseDir)
     var dir = ""
@@ -54,11 +59,12 @@ export def createTempDir = fn io (
     dir
 )
 
+# Creates a unique temporary directory under `baseDir` and registers recursive cleanup on test context `t`.
 export def tempDirWith = fn io (
-    t: mut test.Context,
-    fs: shared io.Fs,
-    clk: time.Clock,
-    baseDir: string = "/tmp"
+    t: mut test.Context,       # Active test context owning the cleanup hook.
+    fs: shared io.Fs,          # Filesystem capability.
+    clk: time.Clock,           # Clock used to diversify directory names.
+    baseDir: string = "/tmp",  # Parent directory for temporary test folders.
 ): string -> (
     def dir = createTempDir(fs, clk, baseDir)
     t.cleanup(fn io (): void -> (
@@ -74,12 +80,13 @@ def resolveSnapshotPath = fn (t: test.Context, snapName: string, ext: string, fa
     base + "/__snapshots__/" + stem + "/" + safe + ext
 )
 
+# Compares newline-normalized `actual` text against a `.snap` file, updating it when `--update-snapshots` is active and recording a soft failure on mismatch.
 export def expectSnapshotTextWith = fn io (
-    t: mut test.Context,
-    name: string,
-    actual: string,
-    fs: io.Fs,
-    fallbackBaseDir: string = "."
+    t: mut test.Context,            # Active test context.
+    name: string,                   # Snapshot name (sanitized into the filename).
+    actual: string,                 # Observed text output.
+    fs: io.Fs,                      # Filesystem capability.
+    fallbackBaseDir: string = ".",  # Base directory used when `t.snapshotDir()` is empty.
 ): bool -> (
     def snapPath = resolveSnapshotPath(t, name, ".snap", fallbackBaseDir)
     def normActual = text.normalizeNewlines(actual)
@@ -122,24 +129,26 @@ export def expectSnapshotTextWith = fn io (
     false
 )
 
+# Compares `actual` text against a `.snap` file and aborts the current test on mismatch.
 export def assertSnapshotTextWith = fn io (
-    t: mut test.Context,
-    name: string,
-    actual: string,
-    fs: io.Fs,
-    fallbackBaseDir: string = "."
+    t: mut test.Context,            # Active test context.
+    name: string,                   # Snapshot name.
+    actual: string,                 # Observed text output.
+    fs: io.Fs,                      # Filesystem capability.
+    fallbackBaseDir: string = ".",  # Base directory used when `t.snapshotDir()` is empty.
 ): void -> (
     if not expectSnapshotTextWith(t, name, actual, fs, fallbackBaseDir) then (
         t.abort("Snapshot check failed: " + name)
     )
 )
 
+# Compares `actual` bytes against a `.bin` snapshot file, updating it when `--update-snapshots` is active and recording a soft failure on mismatch.
 export def expectSnapshotBytesWith = fn io (
-    t: mut test.Context,
-    name: string,
-    actual: array of byte,
-    fs: io.Fs,
-    fallbackBaseDir: string = "."
+    t: mut test.Context,            # Active test context.
+    name: string,                   # Snapshot name.
+    actual: array of byte,          # Observed binary output.
+    fs: io.Fs,                      # Filesystem capability.
+    fallbackBaseDir: string = ".",  # Base directory used when `t.snapshotDir()` is empty.
 ): bool -> (
     def snapPath = resolveSnapshotPath(t, name, ".bin", fallbackBaseDir)
     if not fs.exists(snapPath) then (
@@ -181,18 +190,20 @@ export def expectSnapshotBytesWith = fn io (
     false
 )
 
+# Compares `actual` bytes against a `.bin` snapshot file and aborts the current test on mismatch.
 export def assertSnapshotBytesWith = fn io (
-    t: mut test.Context,
-    name: string,
-    actual: array of byte,
-    fs: io.Fs,
-    fallbackBaseDir: string = "."
+    t: mut test.Context,            # Active test context.
+    name: string,                   # Snapshot name.
+    actual: array of byte,          # Observed binary output.
+    fs: io.Fs,                      # Filesystem capability.
+    fallbackBaseDir: string = ".",  # Base directory used when `t.snapshotDir()` is empty.
 ): void -> (
     if not expectSnapshotBytesWith(t, name, actual, fs, fallbackBaseDir) then (
         t.abort("Binary snapshot check failed: " + name)
     )
 )
 
+# `RunnerHooks` implementation timing tests with `clk` and printing per-test progress lines.
 export def ClockRunnerHooks = class (
     private def clk: mut shared time.Clock,
     private def verbose: bool = false,
@@ -215,10 +226,11 @@ export def ClockRunnerHooks = class (
     )
 )
 
+# Parses CLI test flags from `argv`, executes `suites` with `clk`, prints text or JSON output, and throws if any test fails.
 export def runMainWith = fn io (
-    suites: shared list of test.Suite,
-    argv: list of string,
-    clk: mut shared time.Clock
+    suites: shared list of test.Suite,  # Test suites to run.
+    argv: list of string,               # Command-line arguments (`--filter`, `--tag`, `--seed`, `--json`, etc.).
+    clk: mut shared time.Clock,         # Clock used for test duration reporting.
 ): test.RunReport -> (
     def parser = cli.ArgParser()
     parser.option("filter", shortName: "f", defaultVal: "", help: "Filter tests by substring")

@@ -1,10 +1,11 @@
-# Internal Layer 1: Context-only assertions, soft expectations & structured diffs (BIP088-D3).
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Portable test assertions, soft expectations, and structured diffs for `std/test`.
+# Has zero host imports and runs identically on JVM, `wasm-js`, and `wasm-bare`.
 
 def text = import("std/text")
 def hash = import("std/hash")
 def gen = import("./test_gen.ba")
 
+# Discriminant identifying which assertion or runtime condition produced a `Failure`.
 export def FailureKind = enum (
     def ASSERT_TRUE
     def ASSERT_FALSE
@@ -28,33 +29,49 @@ export def FailureKind = enum (
     def ERROR
 )
 
+# Diagnostic metadata attached to a `Failure` when a property-based test finds a counterexample.
 export def PropertyFailureInfo = record (
+    # Root seed used for the failing trial.
     seed: long,
+    # Zero-based trial index that first failed.
     trial: int,
+    # Number of successful shrink steps performed on the choice tape.
     shrinkSteps: int,
+    # String rendering of the minimal shrunk counterexample.
     shrunkInput: string
 )
 
+# Structured record describing a single failed expectation, fatal assertion, or uncaught error.
 export def Failure = record (
+    # Assertion or error category.
     kind: FailureKind,
+    # Human-readable failure message.
     message: string,
+    # Formatted expected value (or empty when not applicable).
     expected: string,
+    # Formatted actual value (or empty when not applicable).
     actual: string,
+    # Unified line or hex diff between expected and actual values.
     diff: string,
+    # Path to the golden snapshot file for snapshot failures, or null.
     snapshotPath: string? = null,
+    # Property-test shrinking metadata for property failures, or null.
     property: PropertyFailureInfo? = null
 )
 
-# Internal control-flow abort raised by fatal t.assert* AFTER recording the Failure on Context.
+# Internal control-flow abort raised by fatal `assert*` methods after recording the `Failure` on `Context`.
 export def TestAbort = record (message: string)
 
-# Internal control-flow marker raised by t.skip(reason).
+# Internal control-flow marker raised by `Context.skip`.
 export def TestSkip = record (reason: string)
 
+# Optional hook allowing a runner to intercept `Context.run` subtests.
 export def SubtestHook = interface (
+    # Executes a named subtest body under the runner's control.
     def runSubtest: fn mut io (name: string, body: fn io (sub: mut Context): void): void
 )
 
+# Formats an arbitrary Babble value into a compact diagnostic string for assertion diffs.
 export def formatVal = fn (v: any?): string -> (
     match v
         case null then ("null")
@@ -124,7 +141,7 @@ def formatByteWindow = fn (arr: array of byte, start: int, count: int): string -
     sb.toString()
 )
 
-# Formats a byte-offset hex diff + XXH64 checksums for array of byte mismatches.
+# Formats a byte-offset hex diff and XXH64 checksums for `array of byte` mismatches.
 export def diffBytes = fn (expected: array of byte, actual: array of byte): string -> (
     def idx = expected.mismatch(actual)
     def expHash = text.formatHex(hash.xxh64(expected), width: 16, upper: false)
@@ -155,13 +172,14 @@ export def diffBytes = fn (expected: array of byte, actual: array of byte): stri
     sb.toString()
 )
 
+# Derives a non-zero deterministic 64-bit seed from a test name and base run seed via XXH64.
 export def deriveSeed = fn (name: string, baseSeed: long): long -> (
     def bytes = text.encodeUtf8(name)
     def h = hash.xxh64(bytes, seed: baseSeed)
     if h == 0L then (0x9E37_79B9_7F4A_7C15L) else (h)
 )
 
-# Test execution context carrying all assertions, expectations, logs, cleanups, and subtests (BIP088-D3).
+# Test execution context carrying assertions, soft expectations, logs, cleanups, deterministic RNG, and subtests.
 export def Context = class (
     private def fullName: string,
     private def runSeed: long = 0L,
@@ -180,16 +198,34 @@ export def Context = class (
     private var activeSeed: long = 0L
     private var hasSeed: bool = false
 
+    # Returns the full `::`-qualified name of this test or subtest.
     def name = fn nothrow (): string -> (this.fullName)
+
+    # Returns `true` if at least one failure has been recorded on this context.
     def failed = fn nothrow (): bool -> (this.failedCount > 0)
+
+    # Returns the count of passed assertions and expectations.
     def assertionsPassed = fn nothrow (): int -> (this.passedCount)
+
+    # Returns the count of failed assertions and expectations.
     def assertionsFailed = fn nothrow (): int -> (this.failedCount)
+
+    # Returns `true` if `skip` was called on this context.
     def isSkipped = fn nothrow (): bool -> (this.skippedFlag)
+
+    # Returns the skip reason supplied to `skip`, or `""` if not skipped.
     def skipReason = fn nothrow (): string -> (this.skipReasonStr)
+
+    # Returns `true` if snapshot update mode is enabled for this run.
     def isUpdateSnapshots = fn nothrow (): bool -> (this.updateSnapshotsFlag)
+
+    # Returns the configured snapshot base directory, or `""` when unset.
     def snapshotDir = fn nothrow (): string -> (this.snapshotBaseDir)
+
+    # Returns the test file stem used to name golden snapshot files.
     def fileStem = fn nothrow (): string -> (this.testFileStem)
 
+    # Returns a fresh copy of all failures recorded so far.
     def getFailures = fn (): mut unique list of Failure -> (
         def out = list of Failure ()
         var i = 0
@@ -200,6 +236,7 @@ export def Context = class (
         out
     )
 
+    # Returns a fresh copy of all log messages emitted via `log`.
     def getLogs = fn (): mut unique list of string -> (
         def out = list of string ()
         var i = 0
@@ -210,14 +247,17 @@ export def Context = class (
         out
     )
 
+    # Appends a diagnostic log line to this test's captured output.
     def log = fn mut (msg: string): void -> (
         this.logs.add(msg)
     )
 
+    # Registers a teardown callback to run in LIFO order when the test completes.
     def cleanup = fn mut (action: shared fn io (): void): void -> (
         this.cleanups.add(action)
     )
 
+    # Executes all registered cleanup callbacks in reverse registration order, recording any thrown exception as an error.
     def runCleanups = fn mut io (): void -> (
         var i = this.cleanups.size() - 1
         while i >= 0 do (
@@ -232,6 +272,7 @@ export def Context = class (
         this.cleanups.clear()
     )
 
+    # Returns a deterministic `TestRng` seeded from `seed` (or derived from the test name and run seed when `seed == 0L`).
     def rng = fn mut (seed: long = 0L): mut unique gen.TestRng -> (
         def chosen = if seed != 0L then (seed) else (deriveSeed(this.fullName, this.runSeed))
         this.activeSeed = chosen
@@ -239,15 +280,20 @@ export def Context = class (
         gen.TestRng(chosen)
     )
 
+    # Returns the active RNG seed recorded by the most recent `rng` call, or `0L` if unused.
     def usedSeed = fn nothrow (): long -> (this.activeSeed)
+
+    # Returns `true` if `rng` has been called on this context.
     def hasUsedSeed = fn nothrow (): bool -> (this.hasSeed)
 
+    # Marks this test as skipped and aborts execution by throwing `TestSkip`.
     def skip = fn mut (reason: string = ""): void -> (
         this.skippedFlag = true
         this.skipReasonStr = reason
         throw TestSkip(reason)
     )
 
+    # Runs a named nested subtest with its own isolated `Context` and LIFO cleanups, folding counts and failures into this context.
     def run = fn mut io (subName: string, body: fn io (sub: mut Context): void): void -> (
         def hook = this.subtestHook
         if hook != null then (
@@ -292,10 +338,12 @@ export def Context = class (
         )
     )
 
+    # Increments the passed-assertion counter (used by custom assertion helpers).
     def recordPass = fn mut nothrow (): void -> (
         this.passedCount += 1
     )
 
+    # Appends a structured `Failure` to this context, annotating the message with `[seed=...]` when `rng` was used.
     def recordFailure = fn mut (
         kind: FailureKind,
         message: string,
@@ -314,12 +362,14 @@ export def Context = class (
         this.failures.add(Failure(kind, fullMsg, expected, actual, diff, snapshotPath, property))
     )
 
+    # Aborts the current test immediately by throwing `TestAbort` without recording an additional failure.
     def abort = fn (message: string): void -> (
         throw TestAbort(message)
     )
 
     # --- Boolean assertions ---
 
+    # Soft expectation that `cond` is `true`; returns `true` on pass or records a failure and returns `false`.
     def expectTrue = fn mut (cond: bool, msg: string = "expected true"): bool -> (
         if cond then (
             this.passedCount += 1
@@ -329,10 +379,12 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `cond` is `true`; records a failure and aborts the test otherwise.
     def assertTrue = fn mut (cond: bool, msg: string = "expected true"): void -> (
         if not this.expectTrue(cond, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `cond` is `false`; returns `true` on pass or records a failure and returns `false`.
     def expectFalse = fn mut (cond: bool, msg: string = "expected false"): bool -> (
         if not cond then (
             this.passedCount += 1
@@ -342,6 +394,7 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `cond` is `false`; records a failure and aborts the test otherwise.
     def assertFalse = fn mut (cond: bool, msg: string = "expected false"): void -> (
         if not this.expectFalse(cond, msg) then (throw TestAbort(msg))
     )
@@ -363,6 +416,7 @@ export def Context = class (
 
     # --- Structural & identity equality ---
 
+    # Soft expectation that `expected == actual` structurally.
     def expectEq of T = fn mut (expected: T, actual: T, msg: string = "values not equal"): bool -> (
         if expected == actual then (
             this.passedCount += 1
@@ -372,10 +426,12 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `expected == actual` structurally.
     def assertEq of T = fn mut (expected: T, actual: T, msg: string = "values not equal"): void -> (
         if not this.expectEq(expected, actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `unexpected != actual` structurally.
     def expectNotEq of T = fn mut (unexpected: T, actual: T, msg: string = "values should differ"): bool -> (
         if unexpected != actual then (
             this.passedCount += 1
@@ -385,10 +441,12 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `unexpected != actual` structurally.
     def assertNotEq of T = fn mut (unexpected: T, actual: T, msg: string = "values should differ"): void -> (
         if not this.expectNotEq(unexpected, actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `expected` and `actual` are reference-identical (`same`).
     def expectSame = fn mut (expected: any?, actual: any?, msg: string = "references not identical"): bool -> (
         if same(expected, actual) then (
             this.passedCount += 1
@@ -398,10 +456,12 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `expected` and `actual` are reference-identical (`same`).
     def assertSame = fn mut (expected: any?, actual: any?, msg: string = "references not identical"): void -> (
         if not this.expectSame(expected, actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `unexpected` and `actual` are distinct references (`not same`).
     def expectNotSame = fn mut (unexpected: any?, actual: any?, msg: string = "references should not be identical"): bool -> (
         if not same(unexpected, actual) then (
             this.passedCount += 1
@@ -411,12 +471,14 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `unexpected` and `actual` are distinct references (`not same`).
     def assertNotSame = fn mut (unexpected: any?, actual: any?, msg: string = "references should not be identical"): void -> (
         if not this.expectNotSame(unexpected, actual, msg) then (throw TestAbort(msg))
     )
 
     # --- Nullability ---
 
+    # Soft expectation that `actual` is `null`.
     def expectNull = fn mut (actual: any?, msg: string = "expected null"): bool -> (
         if actual == null then (
             this.passedCount += 1
@@ -426,10 +488,12 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `actual` is `null`.
     def assertNull = fn mut (actual: any?, msg: string = "expected null"): void -> (
         if not this.expectNull(actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `actual` is not `null`.
     def expectNotNull = fn mut (actual: any?, msg: string = "expected non-null value"): bool -> (
         if actual != null then (
             this.passedCount += 1
@@ -439,12 +503,14 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `actual` is not `null`.
     def assertNotNull = fn mut (actual: any?, msg: string = "expected non-null value"): void -> (
         if not this.expectNotNull(actual, msg) then (throw TestAbort(msg))
     )
 
     # --- Floating-point nearness (NaN-safe, abs + optional rel tolerance) ---
 
+    # Soft NaN-safe expectation that `|expected - actual| <= max(eps, relEps * max(|expected|, |actual|))`.
     def expectNear = fn mut (
         expected: double,
         actual: double,
@@ -475,6 +541,7 @@ export def Context = class (
         false
     )
 
+    # Fatal NaN-safe assertion that `|expected - actual| <= max(eps, relEps * max(|expected|, |actual|))`.
     def assertNear = fn mut (
         expected: double,
         actual: double,
@@ -485,6 +552,7 @@ export def Context = class (
         if not this.expectNear(expected, actual, eps, msg, relEps) then (throw TestAbort(msg))
     )
 
+    # Single-precision (`float`) variant of `expectNear`.
     def expectNearFloat = fn mut (
         expected: float,
         actual: float,
@@ -495,6 +563,7 @@ export def Context = class (
         this.expectNear(double(expected), double(actual), double(eps), msg, double(relEps))
     )
 
+    # Single-precision (`float`) variant of `assertNear`.
     def assertNearFloat = fn mut (
         expected: float,
         actual: float,
@@ -507,6 +576,7 @@ export def Context = class (
 
     # --- Binary & array equality ---
 
+    # Soft expectation that two `array of byte` values are equal, recording a hex window diff and XXH64 hashes on mismatch.
     def expectBytesEq = fn mut (
         expected: array of byte,
         actual: array of byte,
@@ -527,6 +597,7 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that two `array of byte` values are equal.
     def assertBytesEq = fn mut (
         expected: array of byte,
         actual: array of byte,
@@ -535,6 +606,7 @@ export def Context = class (
         if not this.expectBytesEq(expected, actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that two `array of int` values are equal, reporting the first mismatching index.
     def expectIntsEq = fn mut (
         expected: array of int,
         actual: array of int,
@@ -550,6 +622,7 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that two `array of int` values are equal.
     def assertIntsEq = fn mut (
         expected: array of int,
         actual: array of int,
@@ -558,6 +631,7 @@ export def Context = class (
         if not this.expectIntsEq(expected, actual, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that two generic arrays have identical lengths and element-wise equal values.
     def expectArrayEq of T = fn mut (
         expected: array of T,
         actual: array of T,
@@ -585,6 +659,7 @@ export def Context = class (
         true
     )
 
+    # Fatal assertion that two generic arrays have identical lengths and element-wise equal values.
     def assertArrayEq of T = fn mut (
         expected: array of T,
         actual: array of T,
@@ -595,6 +670,7 @@ export def Context = class (
 
     # --- String / collection helpers ---
 
+    # Soft expectation that `haystack` contains `needle` as a substring.
     def expectContains = fn mut (
         haystack: string,
         needle: string,
@@ -608,6 +684,7 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `haystack` contains `needle` as a substring.
     def assertContains = fn mut (
         haystack: string,
         needle: string,
@@ -616,6 +693,7 @@ export def Context = class (
         if not this.expectContains(haystack, needle, msg) then (throw TestAbort(msg))
     )
 
+    # Soft expectation that `actual == expected` for a collection or container size.
     def expectSize = fn mut (expected: int, actual: int, msg: string = "unexpected size"): bool -> (
         if expected == actual then (
             this.passedCount += 1
@@ -625,12 +703,14 @@ export def Context = class (
         false
     )
 
+    # Fatal assertion that `actual == expected` for a collection or container size.
     def assertSize = fn mut (expected: int, actual: int, msg: string = "unexpected size"): void -> (
         if not this.expectSize(expected, actual, msg) then (throw TestAbort(msg))
     )
 
     # --- Exception assertion ---
 
+    # Executes `body` and asserts that it throws an `exception` (whose string contains `expectedSubstring` if non-empty), returning the caught exception.
     def assertThrows = fn mut io (
         body: fn io (): void,
         expectedSubstring: string = "",
@@ -666,6 +746,7 @@ export def Context = class (
 
     # --- Unconditional failure ---
 
+    # Unconditionally records a `FailureKind.FAIL` failure with `msg` and aborts the test.
     def fail = fn mut (msg: string = "test failed"): void -> (
         this.recordFailure(FailureKind.FAIL, msg, "", "", "")
         throw TestAbort(msg)

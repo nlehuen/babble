@@ -1,4 +1,6 @@
-# Layer 2: JVM overlay for std/time (BIP051-D4, BIP051-D7).
+# Monotonic clocks, durations, instants, stopwatches, and timing helpers.
+#
+# Provides the ambient JVM `clock` backed by `System.nanoTime`, `System.currentTimeMillis`, and `Thread.sleep`.
 
 def core = import("./internal/time_core.ba")
 
@@ -20,13 +22,21 @@ def JvmClock = class () implements core.Clock (
     )
 )
 
+# Ambient system clock backed by the JVM monotonic and wall clocks.
 export def clock: mut shared core.Clock = JvmClock()
 
-export def stopwatch = fn io (clk: mut shared core.Clock = clock): mut shared core.Stopwatch -> (
+# Starts a new `Stopwatch` anchored to `clk` (defaults to the ambient `clock`).
+export def stopwatch = fn io (
+    clk: mut shared core.Clock = clock,  # Clock used to sample elapsed time.
+): mut shared core.Stopwatch -> (
     core.Stopwatch(clk)
 )
 
-export def measure of T = fn io calling f (f: fn io (): shared T, clk: core.Clock = clock): tuple of (shared T, core.Duration) -> (
+# Runs `f` and returns `tuple(result, elapsed)` measured with `clk`.
+export def measure of T = fn io calling f (
+    f: fn io (): shared T,    # Computation to time.
+    clk: core.Clock = clock,  # Clock used to measure elapsed duration.
+): tuple of (shared T, core.Duration) -> (
     def t0 = clk.now()
     def res = f()
     tuple(res, clk.now().since(t0))

@@ -1,44 +1,55 @@
-# Internal Layer 3: Portable value types and HttpClient for std/net (BIP051-D7, BIP051-D15, BIP051-D24).
-# Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
+# Portable networking value types (`Ipv4`, `Ipv6`, `SocketAddr`, `Url`) and HTTP client abstractions.
+#
+# Provides pure IP/URL parsers, RFC 3986 relative URL resolution, and `HttpClient` / `HttpStream` interfaces with zero host imports.
 
 def text = import("std/text")
 def io = import("std/io")
 
+# Category of failure reported by a `NetError`.
 export def NetErrorKind = enum (
-    def CONNECTION_REFUSED
-    def TIMED_OUT
-    def DNS_FAILED
-    def INVALID_URL
-    def HTTP_ERROR
-    def ADDR_IN_USE
-    def UNSUPPORTED
-    def OTHER
+    def CONNECTION_REFUSED  # Remote host actively refused the connection.
+    def TIMED_OUT           # Connect, read, or write operation exceeded its timeout.
+    def DNS_FAILED          # Hostname resolution failed.
+    def INVALID_URL         # URL syntax or scheme is malformed.
+    def HTTP_ERROR          # HTTP transport or protocol error.
+    def ADDR_IN_USE         # Local address or port is already bound.
+    def UNSUPPORTED         # Operation is not supported on this target.
+    def OTHER               # Unclassified networking failure.
 )
 
+# Structured networking exception payload.
 export def NetError = record (
-    kind: NetErrorKind,
-    message: string,
-    addr: string? = null
+    kind: NetErrorKind,    # Error category.
+    message: string,       # Human-readable diagnostic message.
+    addr: string? = null,  # Associated URL or socket address, if known.
 )
 
+# IPv4 address stored as four 8-bit octets (`a.b.c.d`).
 export def Ipv4 = record (
-    a: int,
-    b: int,
-    c: int,
-    d: int
+    a: int,  # First octet (`0..255`).
+    b: int,  # Second octet (`0..255`).
+    c: int,  # Third octet (`0..255`).
+    d: int,  # Fourth octet (`0..255`).
 ) (
+    # Formats the address in dotted-quad notation.
     def toString = fn (): string -> ("" + this.a + "." + this.b + "." + this.c + "." + this.d)
 )
 
+# IPv6 address stored in canonical or textual form.
 export def Ipv6 = record (
-    address: string
+    address: string,  # Textual IPv6 address string.
 ) (
+    # Returns the textual IPv6 address string.
     def toString = fn (): string -> (this.address)
 )
 
+# Union of `Ipv4` and `Ipv6` addresses.
 export def IpAddr = type Ipv4 | Ipv6
 
-export def parseIpv4 = fn (s: string): Ipv4? -> (
+# Parses a dotted-quad IPv4 address (`a.b.c.d`), or returns `null` if invalid.
+export def parseIpv4 = fn (
+    s: string,  # Candidate IPv4 string.
+): Ipv4? -> (
     def octets = array of int (4)
     var part = 0
     var start = 0
@@ -65,7 +76,10 @@ export def parseIpv4 = fn (s: string): Ipv4? -> (
     Ipv4(octets.get(0), octets.get(1), octets.get(2), octets.get(3))
 )
 
-export def parseIp = fn (s: string): IpAddr? -> (
+# Parses an IPv4 or IPv6 address string, or returns `null` if invalid.
+export def parseIp = fn (
+    s: string,  # Candidate IPv4 or IPv6 string.
+): IpAddr? -> (
     def v4 = parseIpv4(s)
     if v4 != null then (return v4)
     if s.indexOf(":") >= 0 and s.length() >= 2 then (
@@ -80,10 +94,12 @@ export def parseIp = fn (s: string): IpAddr? -> (
     null
 )
 
+# Network endpoint pairing a hostname or IP string with a TCP/UDP port.
 export def SocketAddr = record (
-    host: string,
-    port: int
+    host: string,  # Hostname or IP address string.
+    port: int,     # Port number (`0..65535`).
 ) (
+    # Formats the endpoint as `host:port`.
     def toString = fn (): string -> (this.host + ":" + this.port)
 )
 
@@ -119,14 +135,16 @@ def normalizeUrlPath = fn (rawPath: string): string -> (
     )
 )
 
+# Parsed hierarchical URL broken into scheme, authority, path, query, and fragment.
 export def Url = record (
-    scheme: string,
-    host: string,
-    port: int?,
-    path: string,
-    query: string?,
-    fragment: string?
+    scheme: string,     # Scheme without `://` (for example, `"https"`).
+    host: string,       # Hostname or bare IPv6 literal without brackets.
+    port: int?,         # Explicit port (`1..65535`), or `null` if omitted.
+    path: string,       # Leading-slash path component (defaults to `"/"`).
+    query: string?,     # Query string without `?`, or `null` if absent.
+    fragment: string?,  # Fragment string without `#`, or `null` if absent.
 ) (
+    # Returns `scheme://host[:port]`, bracketing IPv6 hosts.
     def origin = fn (): string -> (
         def sb = text.StringBuilder()
         sb.append(this.scheme)
@@ -146,7 +164,10 @@ export def Url = record (
         sb.toString()
     )
 
-    def resolve = fn (location: string): string -> (
+    # Resolves an absolute, protocol-relative, root-relative, or path-relative `location` against this URL.
+    def resolve = fn (
+        location: string,  # Relative or absolute URL reference.
+    ): string -> (
         if location.length() == 0 then (return this.toString())
         def schemeEnd = location.indexOf("://")
         if schemeEnd > 0 then (
@@ -186,6 +207,7 @@ export def Url = record (
         this.origin() + normalizeUrlPath(baseDir + relPath) + suffix
     )
 
+    # Reconstructs the URL string from its components.
     def toString = fn (): string -> (
         def sb = text.StringBuilder()
         sb.append(this.scheme)
@@ -211,7 +233,10 @@ export def Url = record (
     )
 )
 
-export def parseUrl = fn (raw: string): Url? -> (
+# Parses a `scheme://host[:port][/path][?query][#fragment]` URL, or returns `null` if malformed.
+export def parseUrl = fn (
+    raw: string,  # Candidate URL string.
+): Url? -> (
     def schemeEnd = raw.indexOf("://")
     if schemeEnd <= 0 then (return null)
     def scheme = raw.substring(0, schemeEnd)
@@ -265,27 +290,35 @@ export def parseUrl = fn (raw: string): Url? -> (
     Url(scheme, host, port, path, query, fragment)
 )
 
-export def resolveUrl = fn (base: string, location: string): string -> (
+# Resolves `location` against `base`, returning `location` unchanged if `base` is not a valid URL.
+export def resolveUrl = fn (
+    base: string,      # Base URL string.
+    location: string,  # Relative or absolute URL reference.
+): string -> (
     def parsed = parseUrl(base)
     if parsed == null then (location) else (parsed.resolve(location))
 )
 
+# Outbound HTTP request descriptor.
 export def HttpRequest = record (
-    method: string,
-    url: string,
-    headers: map of (string, string) = map(),
-    body: string? = null,
-    followRedirects: bool = true,
-    readTimeoutMs: int = 15000
+    method: string,                            # HTTP verb (for example, `"GET"` or `"POST"`).
+    url: string,                               # Target URL string.
+    headers: map of (string, string) = map(),  # Request headers.
+    body: string? = null,                      # Optional UTF-8 request body.
+    followRedirects: bool = true,              # Whether to follow 3xx redirects automatically.
+    readTimeoutMs: int = 15000,                # Socket read timeout in milliseconds.
 )
 
+# Buffered HTTP response with status code, lowercase headers, and byte/text body accessors.
 export def HttpResponse = class (
-    def status: int,
-    def headers: map of (string, string),
+    def status: int,                       # HTTP status code (for example, `200`).
+    def headers: map of (string, string),  # Response headers keyed by lowercase name.
     private def rawBody: array of byte
 ) implements Closer (
+    # Returns a fresh `BytesReader` over a copy of the response body.
     def body = fn (): mut unique io.BytesReader -> (io.BytesReader(this.bytes()))
 
+    # Returns a fresh mutable copy of the response body bytes.
     def bytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.rawBody.size())
         var i = 0
@@ -296,16 +329,25 @@ export def HttpResponse = class (
         out
     )
 
+    # Decodes the response body as lossy UTF-8 text.
     def text = fn (): string -> (text.decodeUtf8Lossy(this.rawBody))
+
     def close = fn mut io (): void -> (null)
 )
 
+# Streaming HTTP response handle supporting incremental reads and resource disposal.
 export def HttpStream = interface extends io.Reader, Closer (
+    # Returns the HTTP status code.
     def status: fn (): int
+
+    # Returns the response headers keyed by lowercase name.
     def headers: fn (): map of (string, string)
+
+    # Returns the declared `Content-Length` in bytes, or `-1` if unknown.
     def contentLength: fn (): long
 )
 
+# In-memory `HttpStream` adapter backed by a `BytesReader`.
 export def BytesHttpStream = class (
     private def respStatus: int,
     private def respHeaders: map of (string, string),
@@ -323,8 +365,20 @@ export def BytesHttpStream = class (
     def close = fn mut io (): void -> (this.reader.close())
 )
 
+# Capability interface for sending HTTP requests.
 export def HttpClient = interface (
-    def send: fn io (req: HttpRequest): mut unique HttpResponse
-    def open: fn io (req: HttpRequest): mut unique HttpStream
-    def get: fn io (url: string): mut unique HttpResponse
+    # Sends `req` and buffers the complete response in memory.
+    def send: fn io (
+        req: HttpRequest,  # HTTP request to execute.
+    ): mut unique HttpResponse
+
+    # Sends `req` and returns a streaming `HttpStream` for incremental body reads.
+    def open: fn io (
+        req: HttpRequest,  # HTTP request to execute.
+    ): mut unique HttpStream
+
+    # Sends a `GET` request to `url` with default headers and options.
+    def get: fn io (
+        url: string,  # Target URL string.
+    ): mut unique HttpResponse
 )

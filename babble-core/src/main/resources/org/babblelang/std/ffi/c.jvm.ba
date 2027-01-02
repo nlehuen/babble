@@ -1,41 +1,47 @@
-# Layer 2: C ABI foreign interface on JVM (BIP051-D12, BIP051-D25).
-# Provides the full typed C ABI surface (scalar aliases, Ptr, StructLayout, Signature, Symbol, Library).
-# Under JDK 21 (BIP051-D25), Library.open throws FfiError(UNSUPPORTED); direct java.lang.foreign FFM
-# wiring lands in BIP018-P2 (JDK 22+).
+# C ABI foreign-function surface on the JVM.
+#
+# Exposes C scalar type aliases, raw pointers, struct layouts, call signatures, symbols, and shared library handles.
 
 def ffi = import("std/ffi")
 
-export def c_char = type byte
-export def c_short = type short
-export def c_int = type int
-export def c_long = type long
-export def c_size = type long
-export def c_float = type float
-export def c_double = type double
+export def c_char = type byte      # C `char` / `int8_t` scalar alias.
+export def c_short = type short    # C `short` / `int16_t` scalar alias.
+export def c_int = type int        # C `int` / `int32_t` scalar alias.
+export def c_long = type long      # C 64-bit `long` / `int64_t` scalar alias.
+export def c_size = type long      # C `size_t` / pointer-sized integer alias.
+export def c_float = type float    # C IEEE-754 `float` scalar alias.
+export def c_double = type double  # C IEEE-754 `double` scalar alias.
 
+# Opaque native memory address.
 export def Ptr = record (
-    address: long
+    address: long,  # Raw 64-bit native address (`0` represents null).
 ) (
+    # Returns `true` if `address == 0`.
     def isNull = fn (): bool -> (this.address == 0L)
 ) static (
+    # Canonical null pointer (`address == 0`).
     def NULL: Ptr = this(0L)
 )
 
+# Byte size and alignment descriptor for a C struct type.
 export def StructLayout = record (
-    name: string,
-    byteSize: int,
-    alignment: int
+    name: string,    # C struct name.
+    byteSize: int,   # Total size in bytes.
+    alignment: int,  # Required alignment in bytes.
 )
 
+# C function call signature describing parameter and return ABI types.
 export def Signature = record (
-    params: list of string,
-    ret: string
+    params: list of string,  # Parameter ABI type names in order.
+    ret: string,             # Return ABI type name.
 )
 
+# Resolved foreign C symbol bound to a call `Signature`.
 export def Symbol = class (
-    def name: string,
-    def signature: Signature
+    def name: string,          # Symbol name in the loaded library.
+    def signature: Signature,  # Declared C call signature.
 ) (
+    # Invokes the foreign symbol with 64-bit integer arguments; currently throws `FfiErrorKind.UNSUPPORTED`.
     def callI64 = fn io (args: list of long): long -> (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
@@ -45,9 +51,11 @@ export def Symbol = class (
     )
 )
 
+# Closeable handle to a dynamically loaded native shared library.
 export def Library = class (
-    def name: string
+    def name: string,  # Library name or filesystem path.
 ) implements Closer (
+    # Resolves `symbol` with call signature `sig`; currently throws `FfiErrorKind.UNSUPPORTED`.
     def lookup = fn io (symbol: string, sig: Signature): Symbol -> (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,
@@ -58,6 +66,7 @@ export def Library = class (
 
     def close = fn mut io (): void -> (null)
 ) static (
+    # Opens native shared library `name`; currently throws `FfiErrorKind.UNSUPPORTED`.
     def open = fn io (name: string): mut unique Library -> (
         throw ffi.FfiError(
             ffi.FfiErrorKind.UNSUPPORTED,

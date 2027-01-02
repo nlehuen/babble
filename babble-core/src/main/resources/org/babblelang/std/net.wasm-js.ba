@@ -1,6 +1,6 @@
-# Layer 3: WebAssembly/JS overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
-# Exposes portable HttpClient backed by JSPI fetch() / Node worker_threads sync fallback.
-# Raw TCP/UDP sockets are compile-time gated out on wasm-js (BIP051-D24).
+# Networking value types and HTTP client backed by JS host `fetch()`.
+#
+# Provides the ambient `http` client on `wasm-js`; raw TCP and UDP sockets are not available in browser/JS WebAssembly environments.
 
 def core = import("./internal/net_core.ba")
 def io = import("std/io")
@@ -88,4 +88,5 @@ def JsHttpClient = class () implements core.HttpClient (
     )
 )
 
+# Ambient HTTP client backed by the JS host runtime.
 export def http: core.HttpClient = JsHttpClient()

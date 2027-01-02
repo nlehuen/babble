@@ -1,34 +1,51 @@
-# Layer 2 internal: portable fallback for LinearMemoryBuffer (BIP089-D6).
-# On JVM, Interpreter, babblebabble, and Lean, LinearMemoryBuffer uses its GC array of byte backing directly.
+# Portable fallback stubs for Wasm linear-memory intrinsics.
+#
+# Intercepted by the WebAssembly backend to lower directly to `$mem_local` linear-memory instructions; on JVM and Interpreter, `LinearMemoryBuffer` uses its GC byte array backing.
 
+# Returns `true` when running on a native Wasm linear-memory backend (always `false` in the portable fallback).
 export def isNativeLinear = fn nothrow (): bool -> (false)
 
+# Allocates `size` bytes in Wasm linear memory and returns a base pointer.
 export def alloc = fn (size: int): int -> (0)
 
+# Frees a previously allocated linear-memory block at `ptr`.
 export def free = fn (ptr: int): void -> (null)
 
+# Resizes a linear-memory allocation at `ptr` to `newSize` bytes and returns the new base pointer.
 export def realloc = fn (ptr: int, newSize: int): int -> (0)
 
+# Reads a byte at `ptr + off` in linear memory.
 export def getByte = fn (ptr: int, off: int): byte -> (byte(0))
 
+# Writes byte `v` to `ptr + off` in linear memory.
 export def setByte = fn (ptr: int, off: int, v: byte): void -> (null)
 
+# Reads a little-endian 16-bit signed integer at `ptr + off`.
 export def getI16LE = fn (ptr: int, off: int): int -> (0)
 
+# Reads a little-endian 32-bit signed integer at `ptr + off`.
 export def getI32LE = fn (ptr: int, off: int): int -> (0)
 
+# Reads a little-endian 64-bit signed integer at `ptr + off`.
 export def getI64LE = fn (ptr: int, off: int): long -> (0L)
 
+# Writes a little-endian 16-bit integer `v` at `ptr + off`.
 export def setI16LE = fn (ptr: int, off: int, v: int): void -> (null)
 
+# Writes a little-endian 32-bit integer `v` at `ptr + off`.
 export def setI32LE = fn (ptr: int, off: int, v: int): void -> (null)
 
+# Writes a little-endian 64-bit integer `v` at `ptr + off`.
 export def setI64LE = fn (ptr: int, off: int, v: long): void -> (null)
 
+# Fills `len` bytes starting at `ptr + off` with byte `v`.
 export def fill = fn (ptr: int, off: int, len: int, v: byte): void -> (null)
 
+# Copies `len` overlapping or non-overlapping bytes from `ptr + srcOff` to `ptr + dstOff`.
 export def copyWithin = fn (ptr: int, dstOff: int, srcOff: int, len: int): void -> (null)
 
+# Copies `len` bytes from linear memory (`ptr + srcOff`) into GC array `dst` at `dstOff`.
 export def copyTo = fn (ptr: int, srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (null)
 
+# Copies `len` bytes from GC array `src` at `srcOff` into linear memory (`ptr + dstOff`).
 export def copyFrom = fn (ptr: int, dstOff: int, src: array of byte, srcOff: int, len: int): void -> (null)

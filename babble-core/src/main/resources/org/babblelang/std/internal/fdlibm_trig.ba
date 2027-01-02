@@ -1,8 +1,6 @@
-# Pure-Babble fdlibm 5.3 trigonometric and inverse trigonometric functions (BIP051-D16).
-# A faithful port of java.lang.FdLibm, so std/math returns StrictMath's bits on every target,
-# including the Payne-Hanek reduction of huge arguments (BIP032 round 23).
-# Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Pure-Babble `fdlibm` 5.3 trigonometric and inverse trigonometric kernels.
+#
+# Matches `java.lang.StrictMath` bit-for-bit across all targets, including Payne-Hanek range reduction for large arguments.
 
 def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
 def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
@@ -369,7 +367,7 @@ def remPio2 = fn axiom pure nothrow threadsafe (x: double): Reduced -> (
     if hx < 0 then (Reduced(-red.n, -red.y0, -red.y1)) else (red)
 )
 
-# fdlibm s_sin.c
+# Computes the sine of angle `x` in radians.
 export def sin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelSin(x, 0.0, 0))
@@ -382,7 +380,7 @@ export def sin = fn axiom pure nothrow threadsafe (x: double): double -> (
         else (-kernelCos(red.y0, red.y1))
 )
 
-# fdlibm s_cos.c
+# Computes the cosine of angle `x` in radians.
 export def cos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelCos(x, 0.0))
@@ -395,7 +393,7 @@ export def cos = fn axiom pure nothrow threadsafe (x: double): double -> (
         else (kernelSin(red.y0, red.y1, 1))
 )
 
-# fdlibm s_tan.c
+# Computes the tangent of angle `x` in radians.
 export def tan = fn axiom pure nothrow threadsafe (x: double): double -> (
     def ix = hiWord(x) & 2147483647
     if ix <= 1072243195 then (return kernelTan(x, 0.0, 1))
@@ -404,7 +402,7 @@ export def tan = fn axiom pure nothrow threadsafe (x: double): double -> (
     kernelTan(red.y0, red.y1, 1 - ((red.n & 1) << 1))
 )
 
-# fdlibm s_atan.c
+# Computes the arc tangent of `x` in `[-π/2, π/2]`.
 export def atan = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) then (return x)
     def hx = hiWord(x)
@@ -456,7 +454,7 @@ export def atan = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx < 0 then (-zRes) else (zRes)
 )
 
-# fdlibm e_atan2.c
+# Computes the angle in `[-π, π]` from the positive x-axis to `(x, y)`.
 export def atan2 = fn axiom pure nothrow threadsafe (y: double, x: double): double -> (
     def pi = 3.141592653589793
     def tiny = 1.0e-300
@@ -519,7 +517,7 @@ def asinQ = fn axiom pure nothrow threadsafe (t: double): double -> (
     1.0 + t * (-2.403394911734414 + t * (2.0209457602335057 + t * (-0.6882839716054533 + t * 0.07703815055590194)))
 )
 
-# fdlibm e_asin.c
+# Computes the arc sine of `x` in `[-π/2, π/2]`, or `NaN` if `|x| > 1`.
 export def asin = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647
@@ -548,7 +546,7 @@ export def asin = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx > 0 then (res) else (-res)
 )
 
-# fdlibm e_acos.c
+# Computes the arc cosine of `x` in `[0, π]`, or `NaN` if `|x| > 1`.
 export def acos = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ix = hx & 2147483647

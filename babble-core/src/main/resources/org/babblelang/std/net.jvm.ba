@@ -1,6 +1,6 @@
-# Layer 3: JVM overlay for std/net (BIP051-D4, BIP051-D7, BIP051-D24).
-# Provides TCP/UDP sockets, DNS resolution, and HttpClient over java.base (java.net.*)
-# using thread-safe handle tables so sockets are unique and borrow-clean for io.using().
+# TCP/UDP sockets, DNS resolution, and HTTP client backed by `java.net`.
+#
+# Provides ambient `net` and `http` capabilities alongside portable IP/URL/HTTP types.
 
 def core = import("./internal/net_core.ba")
 def text = import("std/text")
@@ -46,6 +46,7 @@ def copyBytes = fn (src: array of byte, offset: int, len: int): mut unique array
     out
 )
 
+# Connected TCP client/server byte stream supporting `Reader`, `Writer`, and `Closer`.
 export def TcpStream = class (
     private def handleId: int
 ) implements io.Reader, io.Writer, Closer (
@@ -95,13 +96,17 @@ export def TcpStream = class (
         null
     )
 
+    # Returns the remote peer's `SocketAddr`.
     def peerAddr = fn io (): core.SocketAddr -> (
         def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         core.SocketAddr(sock.getInetAddress().getHostAddress(), sock.getPort())
     )
 
-    def setReadTimeout = fn mut io (d: time.Duration?): void -> (
+    # Configures the socket read timeout, or clears the timeout when `d` is `null`.
+    def setReadTimeout = fn mut io (
+        d: time.Duration?,  # Read timeout duration, or `null` for infinite wait.
+    ): void -> (
         def sock = _sockets.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "Socket closed"))
         def ms = if d == null then (0) else (int(d.inMillis()))
@@ -122,9 +127,11 @@ export def TcpStream = class (
     )
 )
 
+# Bound TCP listening socket accepting incoming `TcpStream` connections.
 export def TcpListener = class (
     private def handleId: int
 ) implements Closer (
+    # Blocks until an incoming TCP connection arrives and returns its `TcpStream`.
     def accept = fn io (): mut unique TcpStream -> (
         def server = _servers.get(this.handleId)
         if server == null then (throw core.NetError(core.NetErrorKind.OTHER, "Listener closed"))
@@ -137,6 +144,7 @@ export def TcpListener = class (
         )
     )
 
+    # Returns the bound local `SocketAddr` (useful when bound to ephemeral port `0`).
     def localAddr = fn io (): core.SocketAddr -> (
         def server = _servers.get(this.handleId)
         if server == null then (throw core.NetError(core.NetErrorKind.OTHER, "Listener closed"))
@@ -156,21 +164,28 @@ export def TcpListener = class (
     )
 )
 
+# Received UDP datagram payload and sender endpoint.
 export def UdpPacket = record (
-    data: array of byte,
-    sender: core.SocketAddr
+    data: array of byte,      # Datagram payload bytes.
+    sender: core.SocketAddr,  # Remote sender address and port.
 )
 
+# Bound UDP datagram socket for connectionless packet I/O.
 export def UdpSocket = class (
     private def handleId: int
 ) implements Closer (
+    # Returns the bound local `SocketAddr`.
     def localAddr = fn io (): core.SocketAddr -> (
         def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         core.SocketAddr(sock.getLocalAddress().getHostAddress(), sock.getLocalPort())
     )
 
-    def sendTo = fn io (data: array of byte, addr: core.SocketAddr): int -> (
+    # Sends `data` as a UDP datagram to `addr` and returns the number of bytes sent.
+    def sendTo = fn io (
+        data: array of byte,    # Datagram payload bytes.
+        addr: core.SocketAddr,  # Destination host and port.
+    ): int -> (
         def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         try (
@@ -184,7 +199,10 @@ export def UdpSocket = class (
         )
     )
 
-    def recvFrom = fn io (maxBytes: int = 65535): UdpPacket -> (
+    # Blocks until a UDP datagram arrives (up to `maxBytes`) and returns its payload and sender.
+    def recvFrom = fn io (
+        maxBytes: int = 65535,  # Maximum datagram buffer size in bytes.
+    ): UdpPacket -> (
         def sock = _udps.get(this.handleId)
         if sock == null then (throw core.NetError(core.NetErrorKind.OTHER, "UDP socket closed"))
         try (
@@ -208,10 +226,18 @@ export def UdpSocket = class (
     )
 )
 
+# Capability interface for TCP/UDP socket creation and DNS resolution.
 export def Net = interface (
+    # Opens an outbound TCP connection to `addr`, with an optional connect `timeout`.
     def connect: fn io (addr: core.SocketAddr, timeout: time.Duration? = ...): mut unique TcpStream
+
+    # Binds a TCP listener socket on `addr`.
     def listen: fn io (addr: core.SocketAddr): mut unique TcpListener
+
+    # Binds a UDP socket on `addr`.
     def bindUdp: fn io (addr: core.SocketAddr): mut unique UdpSocket
+
+    # Resolves hostname `host` to its IP addresses via DNS.
     def resolve: fn io (host: string): list of core.IpAddr
 )
 
@@ -456,5 +482,8 @@ def JvmHttpClient = class () implements core.HttpClient (
     )
 )
 
+# Ambient TCP/UDP socket and DNS capability backed by `java.net`.
 export def net: Net = JvmNet()
+
+# Ambient HTTP client backed by `java.net.HttpURLConnection`.
 export def http: core.HttpClient = JvmHttpClient()

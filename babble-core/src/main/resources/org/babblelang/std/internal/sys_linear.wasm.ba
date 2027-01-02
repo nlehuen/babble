@@ -1,10 +1,11 @@
-# Internal WebAssembly linear-memory implementation of LinearMemoryBuffer, LinearAllocator,
-# and LinearBumpArena (BIP089-D6, BIP089-D7). Used by both std/sys.wasm-js.ba and
-# std/sys.wasm-bare.ba with zero host imports.
+# WebAssembly linear-memory `LinearMemoryBuffer`, `LinearAllocator`, and `LinearBumpArena`.
+#
+# Lowers directly to native `$mem_local` linear-memory intrinsics on `wasm-js` and `wasm-bare` with zero host imports.
 
 def core = import("./sys_core.ba")
 def lin = import("./linear_mem.wasm.ba")
 
+# Explicitly releasable linear-memory `MemoryBuffer` backed by Wasm `$mem_local`.
 export def LinearMemoryBuffer = class (
     private var ptr: int,
     private def len: int,
@@ -27,6 +28,7 @@ export def LinearMemoryBuffer = class (
 
     def size = fn (): int -> (this.len)
 
+    # Returns `true` if this buffer has not been released or reallocated.
     def isAlive = fn (): bool -> (this.alive)
 
     def getByte = fn (index: int): byte -> (
@@ -39,36 +41,43 @@ export def LinearMemoryBuffer = class (
         literally (lin.setByte(this.ptr, index, value))
     )
 
+    # Reads a little-endian 16-bit integer at byte offset `offset`.
     def getI16LE = fn (offset: int): int -> (
         this.checkSpan(offset, 2)
         literally (lin.getI16LE(this.ptr, offset))
     )
 
+    # Reads a little-endian 32-bit integer at byte offset `offset`.
     def getI32LE = fn (offset: int): int -> (
         this.checkSpan(offset, 4)
         literally (lin.getI32LE(this.ptr, offset))
     )
 
+    # Reads a little-endian 64-bit integer at byte offset `offset`.
     def getI64LE = fn (offset: int): long -> (
         this.checkSpan(offset, 8)
         literally (lin.getI64LE(this.ptr, offset))
     )
 
+    # Writes the low 16 bits of `value` in little-endian order at `offset`.
     def setI16LE = fn mut (offset: int, value: int): void -> (
         this.checkSpan(offset, 2)
         literally (lin.setI16LE(this.ptr, offset, value))
     )
 
+    # Writes 32-bit integer `value` in little-endian order at `offset`.
     def setI32LE = fn mut (offset: int, value: int): void -> (
         this.checkSpan(offset, 4)
         literally (lin.setI32LE(this.ptr, offset, value))
     )
 
+    # Writes 64-bit integer `value` in little-endian order at `offset`.
     def setI64LE = fn mut (offset: int, value: long): void -> (
         this.checkSpan(offset, 8)
         literally (lin.setI64LE(this.ptr, offset, value))
     )
 
+    # Fills `count` bytes starting at `offset` with `value`.
     def fill = fn mut (offset: int, count: int, value: byte): void -> (
         this.checkAlive()
         if offset < 0 or count < 0 or offset + count > this.len then (
@@ -79,6 +88,7 @@ export def LinearMemoryBuffer = class (
         )
     )
 
+    # Copies `count` bytes within this buffer from `srcOff` to `dstOff`.
     def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (
         this.checkAlive()
         if dstOff < 0 or srcOff < 0 or count < 0 or dstOff + count > this.len or srcOff + count > this.len then (
@@ -109,6 +119,7 @@ export def LinearMemoryBuffer = class (
         )
     )
 
+    # Frees the underlying linear-memory block; subsequent accesses throw.
     def release = fn mut (): void -> (
         this.checkAlive()
         this.alive = false
@@ -117,6 +128,7 @@ export def LinearMemoryBuffer = class (
         literally (lin.free(p))
     )
 
+    # Reallocates this block to `newSize` bytes (zeroing any growth), invalidating `this`.
     def reallocRaw = fn mut (newSize: int): mut unique LinearMemoryBuffer -> (
         this.checkAlive()
         def oldLen = this.len
@@ -131,7 +143,9 @@ export def LinearMemoryBuffer = class (
     )
 )
 
+# `Allocator` producing Wasm linear-memory `LinearMemoryBuffer` blocks.
 export def LinearAllocator = class () implements Allocator (
+    # Allocates a zero-initialized `LinearMemoryBuffer` of `size` bytes.
     def allocLinear = fn mut (size: int, align: int = 8): mut unique LinearMemoryBuffer -> (
         if size < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         def p = literally (lin.alloc(size))
@@ -141,10 +155,12 @@ export def LinearAllocator = class () implements Allocator (
         LinearMemoryBuffer(p, size, true)
     )
 
+    # Releases a `LinearMemoryBuffer` previously allocated by this allocator.
     def freeLinear = fn mut (buf: mut unique LinearMemoryBuffer): void -> (
         buf.release()
     )
 
+    # Resizes `buf` to `newSize` bytes, returning the reallocated `LinearMemoryBuffer`.
     def reallocLinear = fn mut (buf: mut unique LinearMemoryBuffer, newSize: int, align: int = 8): mut unique LinearMemoryBuffer -> (
         if newSize < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         buf.reallocRaw(newSize)
@@ -178,15 +194,22 @@ export def LinearAllocator = class () implements Allocator (
     )
 )
 
+# Fixed-capacity bump-pointer arena over a `LinearMemoryBuffer`.
 export def LinearBumpArena = class (
     private def backing: mut LinearMemoryBuffer
 ) (
     private var cursor: int = 0
 
+    # Returns total arena capacity in bytes.
     def capacity = fn (): int -> (this.backing.size())
+
+    # Returns bytes allocated since creation or the last `reset()`.
     def used = fn (): int -> (this.cursor)
+
+    # Returns unallocated bytes remaining in the arena.
     def remaining = fn (): int -> (this.backing.size() - this.cursor)
 
+    # Reserves `len` bytes aligned to `align` and returns the starting byte offset; throws `SysError` on exhaustion.
     def allocOffset = fn mut (len: int, align: int = 16): int -> (
         if len < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
         def a = if align <= 1 then (1) else (align)
@@ -199,20 +222,43 @@ export def LinearBumpArena = class (
         aligned
     )
 
+    # Reads a byte at `index`.
     def getByte = fn (index: int): byte -> (this.backing.getByte(index))
+
+    # Writes byte `value` at `index`.
     def setByte = fn mut (index: int, value: byte): void -> (this.backing.setByte(index, value))
+
+    # Reads a little-endian 16-bit integer at `offset`.
     def getI16LE = fn (offset: int): int -> (this.backing.getI16LE(offset))
+
+    # Reads a little-endian 32-bit integer at `offset`.
     def getI32LE = fn (offset: int): int -> (this.backing.getI32LE(offset))
+
+    # Reads a little-endian 64-bit integer at `offset`.
     def getI64LE = fn (offset: int): long -> (this.backing.getI64LE(offset))
+
+    # Writes a little-endian 16-bit integer at `offset`.
     def setI16LE = fn mut (offset: int, value: int): void -> (this.backing.setI16LE(offset, value))
+
+    # Writes a little-endian 32-bit integer at `offset`.
     def setI32LE = fn mut (offset: int, value: int): void -> (this.backing.setI32LE(offset, value))
+
+    # Writes a little-endian 64-bit integer at `offset`.
     def setI64LE = fn mut (offset: int, value: long): void -> (this.backing.setI64LE(offset, value))
+
+    # Fills `count` bytes starting at `offset` with `value`.
     def fill = fn mut (offset: int, count: int, value: byte): void -> (this.backing.fill(offset, count, value))
+
+    # Copies `count` bytes within the arena from `srcOff` to `dstOff`.
     def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (this.backing.copyWithin(dstOff, srcOff, count))
+
+    # Resets the bump cursor to `0`, reusing the backing linear-memory block.
     def reset = fn mut (): void -> (
         this.cursor = 0
         null
     )
+
+    # Releases the backing `LinearMemoryBuffer`.
     def release = fn mut (): void -> (
         this.backing.release()
     )

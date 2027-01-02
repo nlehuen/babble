@@ -1,14 +1,15 @@
-# Layer 1: Functional Neural Optimizers, Learning-Rate Schedules, Layers, and Losses (BIP107-D10).
+# Functional neural optimizers, learning-rate schedules, differentiable layers, and losses.
 #
 # Pure portable neural-network building blocks composing directly with `std/autograd` (`grad`,
 # `valueAndGrad`, `vjp`, `jvp`, `checkpoint`, `customVjp`, `checkGrad`) and linear `const unique`
-# FBIP buffer reuse across JVM, wasm-js, and wasm-bare with zero host imports.
+# FBIP buffer reuse across JVM, `wasm-js`, and `wasm-bare` with zero host imports.
 
 def sched = import("./internal/nn_schedules.ba")
 def optim = import("./internal/nn_optim.ba")
 def ops = import("./internal/nn_ops.ba")
 
-# Learning-rate schedules
+# --- Learning-rate schedules ---
+
 export def Schedule = type sched.Schedule
 export def constantSchedule = sched.constantSchedule
 export def linearSchedule = sched.linearSchedule
@@ -18,12 +19,14 @@ export def warmupCosineDecaySchedule = sched.warmupCosineDecaySchedule
 export def exponentialDecaySchedule = sched.exponentialDecaySchedule
 export def stepDecaySchedule = sched.stepDecaySchedule
 
-# Gradient norms & clipping
+# --- Gradient norms and clipping ---
+
 export def globalNorm = optim.globalNorm
 export def clipByGlobalNorm = optim.clipByGlobalNorm
 export def clipByValue = optim.clipByValue
 
-# Functional parameter-tree optimizers
+# --- Functional parameter-tree optimizers ---
+
 export def Sgd = optim.Sgd
 export def SgdState = optim.SgdState
 export def sgd = optim.sgd
@@ -46,7 +49,8 @@ export def rmsprop = optim.rmsprop
 export def initRmsprop = optim.initRmsprop
 export def rmspropStep = optim.rmspropStep
 
-# Differentiable activations, normalizations & functional layers
+# --- Differentiable activations, normalizations, and functional layers ---
+
 export def relu = ops.relu
 export def leakyRelu = ops.leakyRelu
 export def elu = ops.elu
@@ -58,7 +62,8 @@ export def layerNorm = ops.layerNorm
 export def linear = ops.linear
 export def embedding = ops.embedding
 
-# Differentiable loss functions
+# --- Differentiable loss functions ---
+
 export def mseLoss = ops.mseLoss
 export def l1Loss = ops.l1Loss
 export def huberLoss = ops.huberLoss

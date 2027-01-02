@@ -1,88 +1,100 @@
-# Internal Layer 1: Pure portable Suite DSL, hooks, runner, text & JSON reporters (BIP088-D1, D2, D4, D5).
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Portable test suite DSL, lifecycle hooks, runner, and text/JSON reporters.
+#
+# Zero host imports; safe on JVM, `wasm-js`, and `wasm-bare`.
 
 def text = import("std/text")
 def gen = import("./test_gen.ba")
 def ta = import("./test_assert.ba")
 
+# Execution outcome of a test case or suite.
 export def TestStatus = enum (
-    def PASSED
-    def FAILED
-    def SKIPPED
-    def ERRORED
+    def PASSED   # Test completed with zero failures.
+    def FAILED   # One or more assertions or expectations failed.
+    def SKIPPED  # Test was skipped statically or via `t.skip()`.
+    def ERRORED  # Uncaught non-assertion exception occurred.
 )
 
+# Outcome, timing, failures, and logs for a single executed test case.
 export def TestResult = record (
-    id: string,
-    name: string,
-    suitePath: list of string,
-    tags: list of string,
-    status: TestStatus,
-    durationNanos: long,
-    assertionsPassed: int,
-    assertionsFailed: int,
-    failures: list of ta.Failure,
-    logs: list of string,
-    skipReason: string,
-    errorMessage: string
+    id: string,                    # Fully qualified test identifier (`Suite::...::name`).
+    name: string,                  # Leaf test name.
+    suitePath: list of string,     # Enclosing suite hierarchy names.
+    tags: list of string,          # Effective tags inherited from enclosing suites and test entry.
+    status: TestStatus,            # Final execution outcome.
+    durationNanos: long,           # Elapsed execution time in nanoseconds.
+    assertionsPassed: int,         # Count of passing assertions/expectations.
+    assertionsFailed: int,         # Count of failed assertions/expectations.
+    failures: list of ta.Failure,  # Recorded assertion and property failures.
+    logs: list of string,          # Diagnostic messages recorded via `t.log(...)`.
+    skipReason: string,            # Skip reason when `status == TestStatus.SKIPPED`.
+    errorMessage: string,          # Uncaught error summary when `status == TestStatus.ERRORED`.
 )
 
+# Aggregated results for a single top-level or nested suite.
 export def SuiteReport = record (
-    name: string,
-    status: TestStatus,
-    durationNanos: long,
-    tests: list of TestResult
+    name: string,               # Suite name.
+    status: TestStatus,         # Worst status across all tests in the suite.
+    durationNanos: long,        # Total suite duration in nanoseconds.
+    tests: list of TestResult,  # Individual test outcomes in execution order.
 )
 
+# Rollup counts across all suites in a test run.
 export def RunSummary = record (
-    suites: int,
-    tests: int,
-    passed: int,
-    failed: int,
-    skipped: int,
-    errored: int,
-    assertionsPassed: int,
-    assertionsFailed: int,
-    durationNanos: long
+    suites: int,            # Total suites executed.
+    tests: int,             # Total tests executed or listed.
+    passed: int,            # Tests with `PASSED` status.
+    failed: int,            # Tests with `FAILED` status.
+    skipped: int,           # Tests with `SKIPPED` status.
+    errored: int,           # Tests with `ERRORED` status.
+    assertionsPassed: int,  # Cumulative passing assertions.
+    assertionsFailed: int,  # Cumulative failing assertions.
+    durationNanos: long,    # Total wall-clock run duration in nanoseconds.
 )
 
+# Complete report returned by `run` and `runAll`.
 export def RunReport = record (
-    ok: bool,
-    summary: RunSummary,
-    suites: list of SuiteReport
+    ok: bool,                     # `true` when zero tests failed or errored.
+    summary: RunSummary,          # Aggregate counts and timing.
+    suites: list of SuiteReport,  # Per-suite reports in execution order.
 )
 
+# Configuration controlling test filtering, deterministic seeding, and snapshot behavior.
 export def RunOptions = record (
-    filter: string = "",
-    tag: string = "",
-    excludeTag: string = "",
-    listOnly: bool = false,
-    verbose: bool = false,
-    seed: long = 0L,
-    updateSnapshots: bool = false,
-    snapshotBaseDir: string = "",
-    testFileStem: string = ""
+    filter: string = "",            # Substring filter matched against full test IDs.
+    tag: string = "",               # When non-empty, run only tests carrying this tag.
+    excludeTag: string = "",        # When non-empty, skip tests carrying this tag.
+    listOnly: bool = false,         # If `true`, list matching tests without executing bodies.
+    verbose: bool = false,          # Emit per-test pass/skip lines and captured logs.
+    seed: long = 0L,                # Base seed for deterministic per-test PRNG derivation.
+    updateSnapshots: bool = false,  # Create or overwrite golden snapshots instead of failing.
+    snapshotBaseDir: string = "",   # Base directory for `__snapshots__/`.
+    testFileStem: string = "",      # Stem name used to partition snapshot folders.
 )
 
+# Optional lifecycle and timing hooks invoked by the runner.
 export def RunnerHooks = interface (
+    # Returns a monotonic timestamp in nanoseconds.
     def nowNanos: fn io (): long
+    # Invoked immediately before test `id` begins executing.
     def onTestStart: fn mut io (id: string, name: string): void
+    # Invoked immediately after a test finishes with its `TestResult`.
     def onTestEnd: fn mut io (res: TestResult): void
 )
 
 def HookFn = type fn io (t: mut ta.Context): void
 
+# Single registered test case inside an immutable `Suite`.
 export def TestCaseEntry = record (
-    name: string,
-    tags: list of string,
-    skipReason: string?,
-    isParallel: bool,
-    body: HookFn
+    name: string,          # Leaf test name.
+    tags: list of string,  # Case-specific tags.
+    skipReason: string?,   # Static skip reason, or `null` if active.
+    isParallel: bool,      # Whether this test was registered in a `parallel` group.
+    body: HookFn,          # Test body callback.
 )
 
-# Immutable compiled test suite value (const-safe across exports, lists, and parallel workers).
+# Immutable compiled test suite value safe to export and share across workers.
 export def Suite = class (
-    def name: string,
+    def name: string,  # Suite display name.
     private def entries: list of TestCaseEntry,
     private def children: list of Suite,
     private def beforeAllHooks: list of HookFn,
@@ -91,30 +103,32 @@ export def Suite = class (
     private def afterEachHooks: list of HookFn,
     private def suiteTags: list of string
 ) (
-    def entryCount = fn (): int -> (this.entries.size())
-    def entryAt = fn (i: int): shared TestCaseEntry -> (this.entries.get(i))
-    def childCount = fn (): int -> (this.children.size())
-    def childAt = fn (i: int): shared Suite -> (this.children.get(i))
-    def beforeAllCount = fn (): int -> (this.beforeAllHooks.size())
-    def beforeAllAt = fn (i: int): shared HookFn -> (this.beforeAllHooks.get(i))
-    def afterAllCount = fn (): int -> (this.afterAllHooks.size())
-    def afterAllAt = fn (i: int): shared HookFn -> (this.afterAllHooks.get(i))
-    def beforeEachCount = fn (): int -> (this.beforeEachHooks.size())
-    def beforeEachAt = fn (i: int): shared HookFn -> (this.beforeEachHooks.get(i))
-    def afterEachCount = fn (): int -> (this.afterEachHooks.size())
-    def afterEachAt = fn (i: int): shared HookFn -> (this.afterEachHooks.get(i))
-    def tagCount = fn (): int -> (this.suiteTags.size())
-    def tagAt = fn (i: int): string -> (this.suiteTags.get(i))
+    def entryCount = fn (): int -> (this.entries.size())                            # Number of direct test cases in this suite.
+    def entryAt = fn (i: int): shared TestCaseEntry -> (this.entries.get(i))        # Returns direct test case `i`.
+    def childCount = fn (): int -> (this.children.size())                           # Number of nested child suites.
+    def childAt = fn (i: int): shared Suite -> (this.children.get(i))               # Returns nested child suite `i`.
+    def beforeAllCount = fn (): int -> (this.beforeAllHooks.size())                 # Number of `beforeAll` hooks.
+    def beforeAllAt = fn (i: int): shared HookFn -> (this.beforeAllHooks.get(i))    # Returns `beforeAll` hook `i`.
+    def afterAllCount = fn (): int -> (this.afterAllHooks.size())                   # Number of `afterAll` hooks.
+    def afterAllAt = fn (i: int): shared HookFn -> (this.afterAllHooks.get(i))      # Returns `afterAll` hook `i`.
+    def beforeEachCount = fn (): int -> (this.beforeEachHooks.size())               # Number of `beforeEach` hooks.
+    def beforeEachAt = fn (i: int): shared HookFn -> (this.beforeEachHooks.get(i))  # Returns `beforeEach` hook `i`.
+    def afterEachCount = fn (): int -> (this.afterEachHooks.size())                 # Number of `afterEach` hooks.
+    def afterEachAt = fn (i: int): shared HookFn -> (this.afterEachHooks.get(i))    # Returns `afterEach` hook `i`.
+    def tagCount = fn (): int -> (this.suiteTags.size())                            # Number of tags attached to this suite.
+    def tagAt = fn (i: int): string -> (this.suiteTags.get(i))                      # Returns tag `i`.
 )
 
-# Opt-in BIP043 threadsafe parallel test group builder (BIP088-D5).
+# Opt-in `threadsafe` parallel test group builder.
 export def ParallelSuite = class () (
     private def pending: mut list of TestCaseEntry = list()
 
+    # Registers a `threadsafe` test case eligible for parallel execution.
     def test = fn mut (name: string, body: shared fn threadsafe (t: mut ta.Context): void): void -> (
         this.pending.add(TestCaseEntry(name, list(), null, true, fn io (t: mut ta.Context): void -> (body(t))))
     )
 
+    # Freezes the registered parallel tests into an immutable child `Suite`.
     def build = fn (groupName: string): Suite -> (
         def out = list of TestCaseEntry ()
         var i = 0
@@ -126,9 +140,9 @@ export def ParallelSuite = class () (
     )
 )
 
-# Hierarchical suite builder (BIP088-D2): describe, test, parallel, each, property, hooks, tags, skip.
+# Hierarchical test suite builder supporting nested `describe`, `test`, `parallel`, `each`, `property`, hooks, tags, and `skip`.
 export def SuiteBuilder = class (
-    def name: string
+    def name: string,  # Suite name.
 ) (
     private def entries: mut list of TestCaseEntry = list()
     private def children: mut list of Suite = list()
@@ -138,48 +152,58 @@ export def SuiteBuilder = class (
     private def afterEachHooks: mut list of HookFn = list()
     private def suiteTags: mut list of string = list()
 
+    # Attaches one or more filter tags to this suite and all nested suites.
     def tag = fn mut (tags: string...): void -> (
         for tg in tags do (
             this.suiteTags.add(tg)
         )
     )
 
+    # Registers a hook run once before any test in this suite.
     def beforeAll = fn mut (hook: shared HookFn): void -> (
         this.beforeAllHooks.add(hook)
     )
 
+    # Registers a hook run once after all tests in this suite finish.
     def afterAll = fn mut (hook: shared HookFn): void -> (
         this.afterAllHooks.add(hook)
     )
 
+    # Registers a hook run before each test in this suite and its nested suites.
     def beforeEach = fn mut (hook: shared HookFn): void -> (
         this.beforeEachHooks.add(hook)
     )
 
+    # Registers a hook run after each test in this suite and its nested suites.
     def afterEach = fn mut (hook: shared HookFn): void -> (
         this.afterEachHooks.add(hook)
     )
 
+    # Registers a test case named `name`.
     def test = fn mut (name: string, body: shared HookFn): void -> (
         this.entries.add(TestCaseEntry(name, list(), null, false, body))
     )
 
+    # Registers a statically skipped test case recording `reason`.
     def skip = fn mut (reason: string, name: string, body: shared HookFn): void -> (
         this.entries.add(TestCaseEntry(name, list(), reason, false, body))
     )
 
+    # Registers a nested child suite named `childName`.
     def describe = fn mut (childName: string, buildFn: fn (s: mut SuiteBuilder): void): void -> (
         def child = SuiteBuilder(childName)
         buildFn(child)
         this.children.add(child.build())
     )
 
+    # Registers a nested group of `threadsafe` tests built via `ParallelSuite`.
     def parallel = fn mut (groupName: string, buildFn: fn (p: mut ParallelSuite): void): void -> (
         def p = ParallelSuite()
         buildFn(p)
         this.children.add(p.build(groupName))
     )
 
+    # Registers one parameterized test case (`baseName[#i]`) per element of `rows`.
     def each of R = fn mut (
         baseName: string,
         rows: shared Iterable of R,
@@ -202,6 +226,7 @@ export def SuiteBuilder = class (
         )
     )
 
+    # Registers a property-based test running `trials` generated inputs from `generator` with integrated shrinking on failure.
     def property of A = fn mut (
         name: string,
         generator: shared gen.Gen of A,
@@ -317,6 +342,7 @@ export def SuiteBuilder = class (
         )
     )
 
+    # Freezes the accumulated entries, child suites, lifecycle hooks, and tags into an immutable `Suite`.
     def build = fn (): Suite -> (
         def es = list of TestCaseEntry ()
         var i = 0
@@ -364,7 +390,13 @@ export def SuiteBuilder = class (
     )
 )
 
-export def suite = fn (name: string, buildFn: fn (s: mut SuiteBuilder): void): Suite -> (
+# Constructs an immutable test `Suite` by invoking `buildFn` with a fresh `SuiteBuilder`.
+export def suite = fn (
+    # Suite display name.
+    name: string,
+    # Builder callback registering tests, hooks, tags, and nested suites.
+    buildFn: fn (s: mut SuiteBuilder): void
+): Suite -> (
     def sb = SuiteBuilder(name)
     buildFn(sb)
     sb.build()
@@ -659,9 +691,13 @@ def collectSuiteResults = fn io (
     )
 )
 
+# Executes all `suites` in order under `opts` and optional `hooks`, returning an aggregated `RunReport`.
 export def runAll = fn io (
+    # Top-level suites to execute.
     suites: shared list of Suite,
+    # Filtering, seed, list-only, and snapshot configuration.
     opts: RunOptions = RunOptions(),
+    # Optional live-reporting and monotonic-clock hooks.
     hooks: mut shared RunnerHooks? = null
 ): RunReport -> (
     def startNs = if hooks != null then (hooks.nowNanos()) else (0L)
@@ -745,16 +781,21 @@ export def runAll = fn io (
     RunReport(totalFailed == 0 and totalErrored == 0, summary, freeze(suiteReports))
 )
 
+# Executes a single `Suite` under `opts` and optional `hooks`, returning its `RunReport`.
 export def run = fn io (
+    # Suite to execute.
     s: shared Suite,
+    # Filtering, seed, list-only, and snapshot configuration.
     opts: RunOptions = RunOptions(),
+    # Optional live-reporting and monotonic-clock hooks.
     hooks: mut shared RunnerHooks? = null
 ): RunReport -> (
     runAll(list(s), opts, hooks)
 )
 
-# --- Pure Layer-1 Human-Readable Formatter ---
+# --- Pure Human-Readable Formatter ---
 
+# Formats `report` as a human-readable summary with failure diffs (and per-test PASS/SKIP lines when `verbose` is true).
 export def formatReport = fn (report: RunReport, verbose: bool = false): string -> (
     def sb = text.StringBuilder()
     var si = 0
@@ -812,7 +853,7 @@ export def formatReport = fn (report: RunReport, verbose: bool = false): string 
     sb.toString()
 )
 
-# --- Pure Layer-1 RFC 8259 JSON Serializer ---
+# --- Pure RFC 8259 JSON Serializer ---
 
 def appendJsonStr = fn (sb: mut text.StringBuilder, s: string): void -> (
     sb.append("\"")
@@ -911,6 +952,7 @@ def appendTestJson = fn (sb: mut text.StringBuilder, r: TestResult): void -> (
     sb.append("]}")
 )
 
+# Serializes `report` as an RFC 8259 JSON string containing `ok`, `summary`, and per-suite test results.
 export def reportToJson = fn (report: RunReport): string -> (
     def sb = text.StringBuilder()
     def sm = report.summary

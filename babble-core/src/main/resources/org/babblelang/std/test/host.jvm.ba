@@ -1,5 +1,6 @@
-# Layer 3: JVM overlay for std/test/host (BIP088-D1, D4).
-# Provides ambient io.fs, time.clock, and sys.args defaults over test_host_core.ba.
+# Host-backed testing utilities (`tempDir`, snapshots, and CLI test runner) on the JVM.
+#
+# Supplies ambient `io.fs`, `time.clock`, and `sys.args` defaults over the portable host test helpers.
 
 def core = import("../internal/test_host_core.ba")
 def test = import("std/test")
@@ -20,30 +21,38 @@ def defaultTmpRoot = fn io (): string -> (
     if fromProp != null and fromProp.length() > 0 then (fromProp) else ("/tmp")
 )
 
+# Creates a unique temporary directory under `java.io.tmpdir` and registers recursive cleanup on `t`.
 export def tempDir = fn io (t: mut test.Context): string -> (
     def dir = core.createTempDir(io.fs, time.clock, defaultTmpRoot())
     t.cleanup(fn io (): void -> (core.removeRecursive(io.fs, dir)))
     dir
 )
 
+# Compares `actual` text or bytes against a golden snapshot file, recording a soft failure on mismatch.
 export def expectSnapshot = overload (
+    # Compares normalized text `actual` against `__snapshots__/<stem>/<name>.snap`.
     fn io (t: mut test.Context, name: string, actual: string): bool -> (
         core.expectSnapshotTextWith(t, name, actual, io.fs, ".")
     ),
+    # Compares raw bytes `actual` against `__snapshots__/<stem>/<name>.bin`.
     fn io (t: mut test.Context, name: string, actual: array of byte): bool -> (
         core.expectSnapshotBytesWith(t, name, actual, io.fs, ".")
     )
 )
 
+# Compares `actual` text or bytes against a golden snapshot file, aborting the current test on mismatch.
 export def assertSnapshot = overload (
+    # Asserts normalized text `actual` matches `__snapshots__/<stem>/<name>.snap`.
     fn io (t: mut test.Context, name: string, actual: string): void -> (
         core.assertSnapshotTextWith(t, name, actual, io.fs, ".")
     ),
+    # Asserts raw bytes `actual` match `__snapshots__/<stem>/<name>.bin`.
     fn io (t: mut test.Context, name: string, actual: array of byte): void -> (
         core.assertSnapshotBytesWith(t, name, actual, io.fs, ".")
     )
 )
 
+# Parses CLI test flags from `argv` (defaults to `sys.args`), executes `suites`, prints the report, and throws on failure.
 export def runMain = fn io (suites: shared list of test.Suite, argv: list of string = sys.args): test.RunReport -> (
     core.runMainWith(suites, argv, time.clock)
 )

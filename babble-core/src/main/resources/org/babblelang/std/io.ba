@@ -1,5 +1,6 @@
-# Layer 3: Portable / wasm-bare std/io (BIP051-D1, BIP051-D7, BIP051-D13).
-# Pure portable streams, Path, using, and Fs interface. Ambient host handles are gated on wasm-bare.
+# Portable streams, buffered I/O, paths, memory-mapped regions, and filesystem capabilities.
+#
+# Re-exports the portable I/O interfaces and in-memory streams; ambient host handles (`stdin`, `stdout`, `stderr`, `fs`) are provided on JVM and `wasm-js`.
 
 def core = import("./internal/io_core.ba")
 

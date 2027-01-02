@@ -1,8 +1,6 @@
-# Pure-Babble fdlibm 5.3 exponential, logarithmic, power, and hyperbolic functions (BIP051-D16).
-# log, log10, log1p, cbrt and pow are faithful ports of java.lang.FdLibm, bit-for-bit StrictMath
-# on every target (BIP032 round 23).
-# Uses native BIP051-I0 bitwise operators and IEEE-754 bit-reinterpretation intrinsics.
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Pure-Babble `fdlibm` 5.3 exponential, logarithmic, power, and hyperbolic kernels.
+#
+# Matches `java.lang.StrictMath` bit-for-bit across all targets using IEEE-754 bit manipulation.
 
 def hiWord = fn axiom pure nothrow threadsafe (x: double): int -> (int(java.lang.Double.doubleToRawLongBits(x) >> 32))
 def loWord = fn axiom pure nothrow threadsafe (x: double): int -> (
@@ -21,7 +19,7 @@ def toLong = fn axiom pure nothrow threadsafe (x: double): long -> (long(x))
 def LN2_HI = 0.6931471803691238
 def LN2_LO = 1.9082149292705877e-10
 
-# Exact IEEE-754 power-of-two scaling (ldexp / scalb)
+# Scales `x` by `2^n` with exact IEEE-754 rounding (`ldexp` / `scalbn`).
 export def scalbn = fn axiom pure nothrow threadsafe (x: double, n: int): double -> (
     if x == 0.0 or isNaN(x) or java.lang.Double.isInfinite(x) then (
         return x
@@ -47,7 +45,7 @@ export def scalbn = fn axiom pure nothrow threadsafe (x: double, n: int): double
     )
 )
 
-# fdlibm e_exp.c
+# Computes `e^x`.
 export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def hx = hiWord(x)
@@ -97,7 +95,7 @@ export def exp = fn axiom pure nothrow threadsafe (x: double): double -> (
     )
 )
 
-# fdlibm s_expm1.c
+# Computes `e^x - 1` accurately for `x` near zero.
 export def expm1 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def hx = hiWord(x)
@@ -176,7 +174,7 @@ export def expm1 = fn axiom pure nothrow threadsafe (x: double): double -> (
     setHi(y, hiWord(y) + (k << 20))
 )
 
-# fdlibm e_log.c
+# Computes the natural logarithm `ln(x0)`, or `NaN` if `x0 < 0`.
 export def log = fn axiom pure nothrow threadsafe (x0: double): double -> (
     var x = x0
     var hx = hiWord(x)
@@ -227,7 +225,7 @@ export def log = fn axiom pure nothrow threadsafe (x0: double): double -> (
     dk * LN2_HI - ((s * (f - R) - dk * LN2_LO) - f)
 )
 
-# fdlibm s_log1p.c
+# Computes `ln(1 + x)` accurately for `x` near zero.
 export def log1p = fn axiom pure nothrow threadsafe (x: double): double -> (
     def hx = hiWord(x)
     def ax = hx & 2147483647
@@ -294,7 +292,7 @@ export def log1p = fn axiom pure nothrow threadsafe (x: double): double -> (
     k * LN2_HI - ((hfsq - (s * (hfsq + R) + (k * LN2_LO + c))) - f)
 )
 
-# fdlibm e_log10.c
+# Computes the base-10 logarithm of `x0`, or `NaN` if `x0 < 0`.
 export def log10 = fn axiom pure nothrow threadsafe (x0: double): double -> (
     var x = x0
     var hx = hiWord(x)
@@ -317,6 +315,7 @@ export def log10 = fn axiom pure nothrow threadsafe (x0: double): double -> (
     z + y * 0.30102999566361177
 )
 
+# Computes the base-2 logarithm of `x`, or `NaN` if `x < 0`.
 export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     if isZero(x) then (return -1.0 / 0.0)
@@ -338,7 +337,7 @@ export def log2 = fn axiom pure nothrow threadsafe (x: double): double -> (
     double(k) + log(red) * 1.4426950408889634
 )
 
-# fdlibm s_cbrt.c
+# Computes the real cube root of `x0`, preserving sign for negative inputs.
 export def cbrt = fn axiom pure nothrow threadsafe (x0: double): double -> (
     if isZero(x0) or isNaN(x0) or java.lang.Double.isInfinite(x0) then (return x0)
     def sign = if x0 < 0.0 then (-1.0) else (1.0)
@@ -363,7 +362,7 @@ export def cbrt = fn axiom pure nothrow threadsafe (x0: double): double -> (
     sign * t
 )
 
-# fdlibm e_hypot.c
+# Computes `sqrt(x^2 + y^2)` without intermediate overflow or underflow.
 export def hypot = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     var a = java.lang.Math.abs(x)
     var b = java.lang.Math.abs(y)
@@ -420,7 +419,7 @@ export def hypot = fn axiom pure nothrow threadsafe (x: double, y: double): doub
     if k != 0 then (fromWords((k + 1023) << 20, 0) * w) else (w)
 )
 
-# fdlibm e_sinh.c
+# Computes the hyperbolic sine of `x`.
 export def sinh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) or java.lang.Double.isInfinite(x) then (return x)
     def hx = hiWord(x)
@@ -441,7 +440,7 @@ export def sinh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx < 0 then (-1.0 / 0.0) else (1.0 / 0.0)
 )
 
-# fdlibm e_cosh.c
+# Computes the hyperbolic cosine of `x`.
 export def cosh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) then (return x)
     def ix = hiWord(x) & 2147483647
@@ -465,7 +464,7 @@ export def cosh = fn axiom pure nothrow threadsafe (x: double): double -> (
     1.0 / 0.0
 )
 
-# fdlibm s_tanh.c
+# Computes the hyperbolic tangent of `x`.
 export def tanh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if isNaN(x) or isZero(x) then (return x)
     def hx = hiWord(x)
@@ -487,7 +486,7 @@ export def tanh = fn axiom pure nothrow threadsafe (x: double): double -> (
     if hx >= 0 then (z) else (-z)
 )
 
-# fdlibm e_pow.c
+# Computes `x` raised to the power `y` (`x^y`).
 export def pow = fn axiom pure nothrow threadsafe (x: double, y: double): double -> (
     if isZero(y) then (return 1.0)
     if isNaN(x) or isNaN(y) then (return x + y)
