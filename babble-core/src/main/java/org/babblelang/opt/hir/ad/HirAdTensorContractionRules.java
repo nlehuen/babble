@@ -238,7 +238,7 @@ final class HirAdTensorContractionRules {
             String accDt,
             HirAdTensorRules.CotangentConsumer emitCot,
             int line) {
-        boolean matrices = hasRank(aShape, 2) && hasRank(bShape, 2);
+        boolean matrices = sameBatchMatrices(aShape, bShape);
         // A vector counts as a matrix of one row on the left, and of one column on the right
         HirExpr left = ifVector(a, aShape, v -> HirAdContext.tensorUnsqueeze(v, 0, dt, line), line);
         HirExpr right =
@@ -265,6 +265,27 @@ final class HirAdTensorContractionRules {
                                 transposeMatrix(left, aShape, dt, line), grad, dt, accDt, line);
         emitCot.accumulate(
                 0, () -> matrices ? db.get() : matmulCotangent(db.get(), right, b, dt, line));
+    }
+
+    private static boolean sameBatchMatrices(TensorShape a, TensorShape b) {
+        if (a == null
+                || b == null
+                || !a.isFixedRank()
+                || !b.isFixedRank()
+                || a.fixedRank() < 2
+                || a.fixedRank() != b.fixedRank()) {
+            return false;
+        }
+        for (int i = 0; i < a.fixedRank() - 2; i++) {
+            if (!(a.items().get(i) instanceof TensorShape.ShapeItem.Axis axA)
+                    || !(b.items().get(i) instanceof TensorShape.ShapeItem.Axis axB)
+                    || !(axA.dim() instanceof TensorShape.DimExpr.Const cA)
+                    || !(axB.dim() instanceof TensorShape.DimExpr.Const cB)
+                    || cA.value() != cB.value()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean hasRank(TensorShape shape, int rank) {

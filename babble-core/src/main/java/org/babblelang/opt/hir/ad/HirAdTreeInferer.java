@@ -181,6 +181,23 @@ final class HirAdTreeInferer {
                                 ? nullable(both)
                                 : both;
                     }
+                    case HirExpr.Try tr -> {
+                        ParamTreeNode merged = null;
+                        for (HirExpr s : tr.tryBody()) {
+                            merged = eval(ctx, s, varTrees, exprTrees, callDepth);
+                        }
+                        for (HirExpr.HirCatch c : tr.catches()) {
+                            ParamTreeNode ct = null;
+                            for (HirExpr s : c.body()) {
+                                ct = eval(ctx, s, varTrees, exprTrees, callDepth);
+                            }
+                            merged = mergeTrees(merged, ct);
+                        }
+                        for (HirExpr s : tr.finallyBody()) {
+                            eval(ctx, s, varTrees, exprTrees, callDepth);
+                        }
+                        yield merged;
+                    }
                     case HirExpr.FieldGet fg
                             when fg.target() instanceof HirFieldTarget.ThisField tf -> {
                         ParamTreeNode rt =
@@ -287,8 +304,24 @@ final class HirAdTreeInferer {
                     case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.ArrayOp ao -> {
                         ParamTreeNode rt =
                                 nonNull(eval(ctx, in.receiver(), varTrees, exprTrees, callDepth));
+                        List<ParamTreeNode> ats = new ArrayList<>(in.args().size());
                         for (HirExpr a : in.args()) {
-                            eval(ctx, a, varTrees, exprTrees, callDepth);
+                            ats.add(eval(ctx, a, varTrees, exprTrees, callDepth));
+                        }
+                        if (ao.kind()
+                                        == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind
+                                                .SET
+                                && ats.size() == 2
+                                && ats.get(1) != null
+                                && in.receiver() instanceof HirExpr.VarRead vr) {
+                            Type elemType =
+                                    ats.get(1).nodeType() != null
+                                            ? ats.get(1).nodeType()
+                                            : Type.ANY;
+                            varTrees.putIfAbsent(
+                                    vr.var().id(),
+                                    new ParamTreeNode.ArrayNode(
+                                            ats.get(1), new Type.Array(elemType)));
                         }
                         if (ao.kind()
                                         == org.babblelang.analysis.model.LoweringTargets.ArrayOpKind
@@ -359,6 +392,12 @@ final class HirAdTreeInferer {
                     && ats.get(0) != null
                     && c.receiver() instanceof HirExpr.VarRead vr) {
                 varTrees.put(vr.var().id(), new ParamTreeNode.ListNode(ats.get(0)));
+            }
+            if ("set".equals(mName)
+                    && ats.size() == 2
+                    && ats.get(1) != null
+                    && c.receiver() instanceof HirExpr.VarRead vr) {
+                varTrees.putIfAbsent(vr.var().id(), new ParamTreeNode.ListNode(ats.get(1)));
             }
         }
         if (callDepth < 4) {

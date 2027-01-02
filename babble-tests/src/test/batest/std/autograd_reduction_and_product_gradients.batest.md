@@ -453,3 +453,22 @@ println(ag.jvp(f, a, a))
 6.0
 tuple(28.0, 28.0)
 ```
+
+## Same-batch 3-D matrix product
+
+```babble
+def f = fn (x: tensor of (double, 2, 3)) -> (
+    def r = x.unsqueeze(0).matmul(x.transpose(0, 1).unsqueeze(0))
+    (r * r).sum().item()
+)
+def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
+def (_, t) = ag.jvp(f, X, V)
+def (_, u) = ag.jvp(g, X, V)
+println(ag.checkGrad(f, X) and near(t, ag.grad(f, X)))
+println(ag.checkGrad(g, X) and near(u, ag.grad(g, X)))
+```
+
+```stdout
+true
+true
+```

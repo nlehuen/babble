@@ -425,3 +425,63 @@ println(ag.checkGrad(g, X) and near(u, (ag.grad(g, X) * X).sum().item()))
 true
 true
 ```
+
+## Try and catch without and with a thrown exception
+
+```babble
+def X = 1.5
+def f = fn (x: double): double -> (
+    def a = try (if x < 0.0 then (throw exception("e")) else (x * x * x)) catch: exception (0.0)
+    def b = try (if x > 0.0 then (throw exception("e")) else (x)) catch: exception (x * x + 2.0 * x)
+    a + b
+)
+def (_, t) = ag.jvp(f, X, X)
+println(ag.checkGrad(f, X) and near(t, ag.grad(f, X) * X))
+```
+
+```stdout
+true
+```
+
+## Try and finally mutating and returning differentiated locals
+
+```babble
+def X = 1.5
+def f = fn (x: double): double -> (
+    var s = x
+    def a = try (s += x * x; s) finally (s += x)
+    a * s
+)
+def g = fn (x: double): double -> (ag.sumSq(ag.grad(f, x)))
+def (_, t) = ag.jvp(f, X, X)
+def (_, u) = ag.jvp(g, X, X)
+println(ag.checkGrad(f, X) and near(t, ag.grad(f, X) * X))
+println(ag.checkGrad(g, X) and near(u, ag.grad(g, X) * X))
+```
+
+```stdout
+true
+true
+```
+
+## Built-in discard over active list mutations
+
+```babble
+def X = 1.5
+def f = fn (x: double): double -> (
+    def ls = list(x, 1.0)
+    discard(ls.set(1, x * x))
+    discard(x * 5.0)
+    ls.at(0) * ls.at(1)
+)
+def g = fn (x: double): double -> (ag.sumSq(ag.grad(f, x)))
+def (_, t) = ag.jvp(f, X, X)
+def (_, u) = ag.jvp(g, X, X)
+println(ag.checkGrad(f, X) and near(t, ag.grad(f, X) * X))
+println(ag.checkGrad(g, X) and near(u, ag.grad(g, X) * X))
+```
+
+```stdout
+true
+true
+```

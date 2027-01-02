@@ -225,7 +225,7 @@ final class HirTreeIntrinsicLowerer {
                     }
                     default -> throw new IllegalStateException("Unexpected tree op: " + kind);
                 };
-        stmts.add(result);
+        stmts.add(HirAdContext.coerceToKind(result, targetKind, line));
         return HirAdContext.block(stmts, List.of(), targetKind, line);
     }
 
@@ -360,7 +360,13 @@ final class HirTreeIntrinsicLowerer {
             ZipLeafFn leafFn,
             int line) {
         return switch (node) {
-            case ParamTreeNode.FloatScalarLeaf _ -> leafFn.apply(node, trees);
+            case ParamTreeNode.FloatScalarLeaf s -> {
+                List<HirExpr> unboxed = new ArrayList<>(trees.size());
+                for (HirExpr te : trees) {
+                    unboxed.add(HirAdContext.coerceToKind(te, s.kind(), line));
+                }
+                yield leafFn.apply(node, unboxed);
+            }
             case ParamTreeNode.FloatTensorLeaf _ -> leafFn.apply(node, trees);
             case ParamTreeNode.PassiveLeaf _ -> trees.get(0);
             case ParamTreeNode.NullableNode nn -> {

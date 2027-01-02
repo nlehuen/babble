@@ -572,7 +572,7 @@ final class AutogradTyping {
                     ParamTreeNode elem = build(jit.typeArguments().get(0), outer);
                     yield elem != null ? new ParamTreeNode.ListNode(elem, jit) : null;
                 }
-                case Type.Array arr -> {
+                case Type.Array arr when arr.isRank1() -> {
                     ParamTreeNode elem = build(arr.element(), outer);
                     yield elem != null ? new ParamTreeNode.ArrayNode(elem, arr) : null;
                 }

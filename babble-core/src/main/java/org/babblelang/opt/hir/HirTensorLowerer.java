@@ -525,8 +525,18 @@ final class HirTensorLowerer {
                 HirExpr l = lowerChild(dag, 0, refCounts, pendingCse, effLine);
                 HirExpr r = lowerChild(dag, 1, refCounts, pendingCse, effLine);
                 if (anyNull(l, r)) yield null;
-                boolean lScalar = isScalarExpr(l);
-                boolean rScalar = !lScalar && isScalarExpr(r);
+                boolean lScalar =
+                        isScalarExpr(l)
+                                || (orig != null
+                                        && origPlan(orig).scalarOnLeft()
+                                        && dag.children().get(0).node().op() == ENode.Op.OPAQUE);
+                boolean rScalar =
+                        !lScalar
+                                && (isScalarExpr(r)
+                                        || (orig != null
+                                                && origPlan(orig).scalarOnRight()
+                                                && dag.children().get(1).node().op()
+                                                        == ENode.Op.OPAQUE));
                 TensorCallPlan plan;
                 if (orig != null
                         && (origPlan(orig).leftBroadcastMap() != null
@@ -999,7 +1009,9 @@ final class HirTensorLowerer {
     }
 
     private static boolean isScalarExpr(HirExpr e) {
-        return e.meta().kind().isNumeric();
+        return e instanceof HirExpr.Coerce c
+                ? c.operand().meta().kind().isNumeric()
+                : e.meta().kind().isNumeric();
     }
 
     private static HirExpr scalarConstForDtype(String dtype, double v, int line) {

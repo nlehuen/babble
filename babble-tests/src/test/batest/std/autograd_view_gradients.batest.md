@@ -456,3 +456,22 @@ println(ag.checkGrad(g, X) and near(u, ag.grad(g, X)))
 true
 true
 ```
+
+## Labeled-axis broadcast product
+
+```babble
+def f = fn (x: tensor of (double, 2, 3)) -> (
+    def r = x.relabel of (b: 2, s: 3) () * x.select(1, 0).relabel of (b: 2) ()
+    (r * r).sum().item()
+)
+def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
+def (_, t) = ag.jvp(f, X, V)
+def (_, u) = ag.jvp(g, X, V)
+println(ag.checkGrad(f, X) and near(t, ag.grad(f, X)))
+println(ag.checkGrad(g, X) and near(u, ag.grad(g, X)))
+```
+
+```stdout
+true
+true
+```

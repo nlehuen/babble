@@ -443,3 +443,34 @@ error[E0246]: Autograd type error: unsupported parameter tree type fn (p0: doubl
  4 | println(ag.zerosLike(R(sq, 1.0)))
    |                      ^^^^^^^^^^
 ```
+
+## Multi-dimensional array
+
+```babble
+def m = array of (double, 2, 2) ()
+println(ag.zerosLike(m))
+```
+
+```diagnostic
+error[E0246]: Autograd type error: unsupported parameter tree type array of (double, 2, 2)
+  --> <input>:4:22
+   |
+ 4 | println(ag.zerosLike(m))
+   |                      ^
+```
+
+## Multi-dimensional array passed to std/nn
+
+```babble
+def nn = import("std/nn")
+def m = array of (double, 2, 2) ()
+println(nn.globalNorm(m))
+```
+
+```diagnostic
+error[E0246]: Autograd type error: unsupported parameter tree type array of (double, 2, 2)
+  --> <input>:5:23
+   |
+ 5 | println(nn.globalNorm(m))
+   |                       ^
+```

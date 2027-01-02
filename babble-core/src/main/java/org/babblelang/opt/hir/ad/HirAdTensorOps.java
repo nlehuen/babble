@@ -283,10 +283,14 @@ final class HirAdTensorOps {
                         scalarOnLeft,
                         !scalarOnLeft,
                         false);
-        HirExpr target =
-                HirAdContext.coerceToKind(scalarOnLeft ? scalar : tensor, PrimitiveKind.NONE, line);
-        HirExpr arg =
-                HirAdContext.coerceToKind(scalarOnLeft ? tensor : scalar, PrimitiveKind.NONE, line);
+        PrimitiveKind scalarKind =
+                scalar.meta().kind().isNumeric()
+                        ? scalar.meta().kind()
+                        : ("bool".equals(dtype) ? PrimitiveKind.DOUBLE : primKindOfDtype(dtype));
+        HirExpr unboxedScalar = HirAdContext.coerceToKind(scalar, scalarKind, line);
+        HirExpr tensorExpr = HirAdContext.coerceToKind(tensor, PrimitiveKind.NONE, line);
+        HirExpr target = scalarOnLeft ? unboxedScalar : tensorExpr;
+        HirExpr arg = scalarOnLeft ? tensorExpr : unboxedScalar;
         return HirExpr.Intrinsic.tensorOp(
                 plan,
                 target,

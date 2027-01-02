@@ -720,6 +720,7 @@ final class HirAdVjpWorker {
             case HirExpr.Block b -> lowerStmtList(b.statements(), fwd, rev, line);
             case HirExpr.If iff -> HirAdVjpControlFlow.lowerIf(this, iff, fwd, rev);
             case HirExpr.While w -> HirAdVjpControlFlow.lowerWhile(this, w, fwd, rev);
+            case HirExpr.Try tr -> HirAdVjpControlFlow.lowerTry(this, tr, fwd, rev);
             default -> throw HirAdContext.unsupported(expr);
         };
     }
@@ -1336,6 +1337,14 @@ final class HirAdVjpWorker {
                                             zero -> HirAdContext.listSet(cot, idx, zero, line),
                                             line)));
             return HirAdContext.varRead(elemVar, line);
+        }
+        if (c.target() instanceof HirCallTarget.Dynamic
+                && HirAdContext.unwrapAnnotations(c.receiver()) instanceof HirExpr.NameRead nr
+                && "discard".equals(nr.name())) {
+            for (HirCallArg ca : c.args()) {
+                lowerToTempVar(ca.value(), fwd, rev);
+            }
+            return HirAdContext.constNull(line);
         }
         HirFunction callee = ctx.resolveDirectCallee(c);
         if (callee != null && HirAdContext.argumentsOf(c, callee) != null) {

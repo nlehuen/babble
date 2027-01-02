@@ -939,7 +939,7 @@ public class Interpreter {
         if (args.rest() != null
                 && args.rest().bindingName() != null
                 && !"_".equals(args.rest().bindingName())) {
-            bindings.put(args.rest().bindingName(), ArraySupport.slice(rawArr, fixed));
+            bindings.put(args.rest().bindingName(), InterpreterAdTape.arraySlice(rawArr, fixed));
         }
         return true;
     }

@@ -268,6 +268,17 @@ final class InterpreterAdTape {
         }
     }
 
+    static Object arraySlice(Object array, int start) {
+        Object out = ArraySupport.slice(array, start);
+        if (isTracing()) {
+            int n = ArraySupport.size(out);
+            for (int i = 0; i < n; i++) {
+                arrayPut(out, i, arrayGet(array, start + i));
+            }
+        }
+        return out;
+    }
+
     /** Reports that the derivative of {@code operation} is unknown if it uses a tracked value. */
     static void rejectTracked(String operation, Object... values) {
         if (isTracing() && Arrays.stream(values).anyMatch(InterpreterAdTape::containsTracked)) {

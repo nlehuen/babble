@@ -124,10 +124,7 @@ final class HirAdModuleImporter {
             return cached >= 0 ? ctx.functions.get(cached) : null;
         }
         ImportedModule ext = ImportedModule.of(extMod);
-        String name = exportName;
-        while (ext.aliases().containsKey(name)) {
-            name = ext.aliases().get(name);
-        }
+        String name = ext.resolve(exportName);
         HirFieldTarget.ModuleExport reexport = ext.reexports().get(name);
         HirFunction target;
         if (reexport != null) {
@@ -214,10 +211,27 @@ final class HirAdModuleImporter {
             return out;
         }
 
+        String resolve(String name) {
+            Set<String> seen = new HashSet<>();
+            while (aliases.containsKey(name) && seen.add(name)) {
+                name = aliases.get(name);
+            }
+            return name;
+        }
+
         Integer functionId(String name, int overloadAlt) {
+            String resolved = resolve(name);
             return overloadAlt >= 0
-                    ? overloads.getOrDefault(name, Map.of()).get(overloadAlt)
-                    : functions.get(name);
+                    ? overloads.getOrDefault(resolved, Map.of()).get(overloadAlt)
+                    : functions.get(resolved);
+        }
+
+        HirExpr constant(String name) {
+            return constants.get(resolve(name));
+        }
+
+        boolean isImport(String name) {
+            return imports.contains(resolve(name));
         }
 
         private void scan(List<HirExpr> stmts, Set<String> finals) {

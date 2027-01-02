@@ -310,19 +310,42 @@ class HirAdCloner {
      */
     private HirExpr localReference(HirExpr e) {
         return switch (e) {
-            case HirExpr.OverloadSelect os
-                    when HirRewriter.unwrapTransparent(os.set()) instanceof HirExpr.NameRead nr ->
-                    functionRef(ext.functionId(nr.name(), os.index()), os.meta());
+            case HirExpr.OverloadSelect os -> {
+                HirExpr inner = HirRewriter.unwrapTransparent(os.set());
+                if (inner instanceof HirExpr.NameRead nr) {
+                    String resolved = ext.resolve(nr.name());
+                    HirFieldTarget.ModuleExport reexport = ext.reexports().get(resolved);
+                    if (reexport != null) {
+                        yield importedOverloadRef(os, reexport.target());
+                    }
+                    yield functionRef(ext.functionId(resolved, os.index()), os.meta());
+                }
+                if (inner instanceof HirExpr.FieldGet fg
+                        && fg.target() instanceof HirFieldTarget.ModuleExport me) {
+                    yield importedOverloadRef(os, me.target());
+                }
+                yield null;
+            }
             case HirExpr.NameRead nr -> {
                 if ("java".equals(nr.name()) || "javax".equals(nr.name())) {
                     yield nr;
                 }
-                if (ext.imports().contains(nr.name())) {
+                if (ext.isImport(nr.name())) {
                     // The receiver of an operation that does not read it
                     yield HirAdContext.constNull(nr.meta().line());
                 }
-                if (ext.constants().containsKey(nr.name())) {
-                    yield expr(ext.constants().get(nr.name()));
+                HirExpr constant = ext.constant(nr.name());
+                if (constant != null) {
+                    yield expr(constant);
+                }
+                HirFieldTarget.ModuleExport reexport = ext.reexports().get(ext.resolve(nr.name()));
+                if (reexport != null) {
+                    yield moduleExport(
+                            HirExpr.FieldGet.moduleExport(
+                                    HirAdContext.constNull(nr.meta().line()),
+                                    reexport.target(),
+                                    nr.meta()),
+                            reexport.target());
                 }
                 yield functionRef(ext.functionId(nr.name(), -1), nr.meta());
             }
@@ -374,7 +397,7 @@ class HirAdCloner {
         HirModule source = ctx.importedRawHirs.get(target.moduleKey());
         if (source != null) {
             ImportedModule owner = ImportedModule.of(source);
-            HirExpr constant = owner.constants().get(target.name());
+            HirExpr constant = owner.constant(target.name());
             if (constant != null) {
                 return new HirAdCloner(ctx, owner, ownerId, Map.of()).expr(constant);
             }
@@ -430,6 +453,27 @@ class HirAdCloner {
             throw new NotImportable();
         }
         return HirAdModuleImporter.importFunction(ctx, ext, id, vars);
+    }
+
+    private HirExpr importedOverloadRef(
+            HirExpr.OverloadSelect os, LoweringTargets.ModuleExportTarget target) {
+        ExprMeta meta = os.meta();
+        HirFunction imported =
+                HirAdModuleImporter.importCrossModuleFunction(
+                        ctx, target.moduleKey(), target.moduleName(), target.name(), os.index());
+        if (imported != null) {
+            return new HirExpr.FunctionRef(imported.id(), meta);
+        }
+        if (target.moduleName().startsWith("std/")) {
+            HirExpr module = HirAdContext.importStd(target.moduleName(), meta.line());
+            return new HirExpr.OverloadSelect(
+                    HirExpr.FieldGet.moduleExport(module, target, meta),
+                    os.index(),
+                    os.signatureKey(),
+                    os.exactSet(),
+                    meta);
+        }
+        throw new NotImportable();
     }
 
     private HirExpr functionRef(Integer id, ExprMeta meta) {

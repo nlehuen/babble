@@ -71,15 +71,6 @@ class AutogradCompilerLimitsTestCase {
                         """,
                         "Cannot differentiate a function that calls its own derivative at line 2"),
                 Arguments.of(
-                        "A try expression",
-                        """
-                            def f = fn (x: double) -> (
-                                try (if x > 5.0 then (throw exception("no")) else (x * x)) catch (0.0)
-                            )
-                            println(ag.grad(f, 2.0))
-                        """,
-                        "Cannot differentiate try/catch at line 3"),
-                Arguments.of(
                         "Backwards, an early return",
                         """
                             def f = fn (x: double): double -> (
@@ -89,15 +80,6 @@ class AutogradCompilerLimitsTestCase {
                             println(ag.grad(f, 2.0))
                         """,
                         "Cannot differentiate a function that returns early at line 6; use if and else instead"),
-                Arguments.of(
-                        "A pattern with a rest",
-                        """
-                            def f = fn (x: double) -> (
-                                match list(x, x * x) case is list(def a, ...def r) then (a * r.size()) else (0.0)
-                            )
-                            println(ag.grad(f, 2.0))
-                        """,
-                        "Cannot differentiate a match with a rest pattern at line 3"),
                 Arguments.of(
                         "A call that writes to its parameter",
                         """
