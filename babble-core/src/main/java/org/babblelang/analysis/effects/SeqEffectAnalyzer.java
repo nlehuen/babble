@@ -136,14 +136,16 @@ final class SeqEffectAnalyzer {
         try {
             Type elem = plan.elemType() != null ? plan.elemType() : Type.ANY;
             boolean elemImm = ec.javaResolver.isDeeplyImmutable(elem);
+            boolean safeOrChecked = NothrowGuardAnalysis.hasSafeNullOrChecked(op, op.args());
             boolean rank1FlowInBounds =
                     ((kind == OpKind.OP_AT && argExprs.length == 1)
                                     || (kind == OpKind.OP_SET && argExprs.length == 2))
                             && op.receiver() != null
-                            && !NothrowGuardAnalysis.hasSafeNullOrChecked(op, op.args())
+                            && !safeOrChecked
                             && isRank1Seq(recvType)
                             && NothrowGuardAnalysis.isProvenInBounds(w, op.receiver(), argExprs[0]);
-            EffectSet eff = effectsFor(w, plan, argExprs, elem, rank1FlowInBounds);
+            boolean indexInBounds = !safeOrChecked && (plan.nothrow() || rank1FlowInBounds);
+            EffectSet eff = effectsFor(w, plan, argExprs, elem, indexInBounds);
             CallContract.SlotMode recvMode = null;
             boolean overlapCopyRead = kind == OpKind.OP_COPY_TO && op.receiver() != null;
             if (overlapCopyRead) {
@@ -342,8 +344,7 @@ final class SeqEffectAnalyzer {
             ValueRef outRef = CallTransfer.apply(contract, input, w.state, w);
             if (!eff.isNothrow()) {
                 String mName = NothrowGuardAnalysis.simpleCallName(w, op);
-                if (kind == OpKind.OP_AT
-                        || (kind == OpKind.OP_SET && !plan.nothrow() && !rank1FlowInBounds)) {
+                if (kind == OpKind.OP_AT || (kind == OpKind.OP_SET && !indexInBounds)) {
                     w.accum.recordThrowSite(
                             new ThrowSite(
                                     op.span(),
@@ -473,7 +474,7 @@ final class SeqEffectAnalyzer {
             SeqCallPlan plan,
             TypedExpr[] argExprs,
             Type elemType,
-            boolean rank1FlowInBounds) {
+            boolean indexInBounds) {
         OpKind kind = plan.kind();
         if (plan.isFactory()) {
             if (kind == OpKind.FACTORY_STATIC_SHAPE || kind == OpKind.FACTORY_SHAPED_OF) {
@@ -485,21 +486,17 @@ final class SeqEffectAnalyzer {
             }
             return ALLOC_THROWING;
         }
-        if (kind == OpKind.OP_AT && (plan.nothrow() || rank1FlowInBounds)) {
+        if (kind == OpKind.OP_AT && indexInBounds) {
             return PURE_NOTHROW;
         }
-        if (kind == OpKind.OP_SET
-                && Type.isPrimitiveScalar(elemType)
-                && (plan.nothrow() || rank1FlowInBounds)) {
+        if (kind == OpKind.OP_SET && Type.isPrimitiveScalar(elemType) && indexInBounds) {
             return MUT_NOTHROW;
         }
         if (kind == OpKind.OP_COPY_OF || kind == OpKind.OP_TO_ARRAY) {
             return plan.nothrow() ? ALLOC_NOTHROW : ALLOC_THROWING;
         }
         if (plan.mutatesReceiver()) {
-            return (plan.nothrow() && (kind != OpKind.OP_SET || Type.isPrimitiveScalar(elemType)))
-                    ? MUT_NOTHROW
-                    : MUT_THROWING;
+            return (kind != OpKind.OP_SET && plan.nothrow()) ? MUT_NOTHROW : MUT_THROWING;
         }
         if (kind == OpKind.OP_COPY_TO) {
             return COPY_TO_THROWING;

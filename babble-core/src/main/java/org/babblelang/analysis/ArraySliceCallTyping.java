@@ -894,6 +894,7 @@ final class ArraySliceCallTyping {
             checker.warn(name + "() requires at least 1 index argument", ctx);
             return Type.ERROR;
         }
+        boolean allInBounds = shape.isFixedRank();
         for (int i = 0; i < args.size(); i++) {
             AstExpr.CallArg a = args.get(i);
             if (a.label() != null || a.spread()) {
@@ -903,7 +904,9 @@ final class ArraySliceCallTyping {
             }
             Type it = checker.check(a.value(), Type.INT);
             checker.subsumes(a.value(), it, Type.INT);
-            checkStaticAxisIndex(checker, label, shape, i, a.value(), it);
+            if (!checkStaticAxisIndex(checker, label, shape, i, a.value(), it)) {
+                allInBounds = false;
+            }
         }
         if (shape.isFixedRank() && args.size() != shape.fixedRank()) {
             checker.warn(
@@ -919,7 +922,10 @@ final class ArraySliceCallTyping {
                     ctx);
             return Type.ERROR;
         }
-        checker.walk.seqPlans.put(ctx, metaPlan(OpKind.OP_AT, elem, shape, null));
+        checker.walk.seqPlans.put(
+                ctx,
+                new SeqCallPlan(
+                        OpKind.OP_AT, elem, shape, null, null, false, false, false, allInBounds));
         return elem;
     }
 
@@ -937,6 +943,7 @@ final class ArraySliceCallTyping {
             return Type.ERROR;
         }
         int idxCount = args.size() - 1;
+        boolean allInBounds = shape.isFixedRank();
         for (int i = 0; i < idxCount; i++) {
             AstExpr.CallArg a = args.get(i);
             if (a.label() != null || a.spread()) {
@@ -946,7 +953,9 @@ final class ArraySliceCallTyping {
             }
             Type it = checker.check(a.value(), Type.INT);
             checker.subsumes(a.value(), it, Type.INT);
-            checkStaticAxisIndex(checker, label, shape, i, a.value(), it);
+            if (!checkStaticAxisIndex(checker, label, shape, i, a.value(), it)) {
+                allInBounds = false;
+            }
         }
         AstExpr.CallArg valArg = args.getLast();
         if (valArg.label() != null || valArg.spread()) {
@@ -970,7 +979,8 @@ final class ArraySliceCallTyping {
         }
         checker.walk.seqPlans.put(
                 ctx,
-                new SeqCallPlan(OpKind.OP_SET, elem, shape, null, null, false, true, false, false));
+                new SeqCallPlan(
+                        OpKind.OP_SET, elem, shape, null, null, false, true, false, allInBounds));
         return Type.NULL;
     }
 
@@ -1003,7 +1013,7 @@ final class ArraySliceCallTyping {
         return true;
     }
 
-    static void checkStaticAxisIndex(
+    static boolean checkStaticAxisIndex(
             TypeChecker checker,
             String ownerLabel,
             TensorShape shape,
@@ -1014,11 +1024,11 @@ final class ArraySliceCallTyping {
                 || !shape.isFixedRank()
                 || axis < 0
                 || axis >= shape.fixedRank()) {
-            return;
+            return false;
         }
         DimExpr axisDim = ((ShapeItem.Axis) shape.items().get(axis)).dim();
         if (axisDim instanceof DimExpr.Dyn) {
-            return;
+            return false;
         }
         OptionalLong constIdx = TensorCallTyping.extractConstInt(indexExpr);
         IntBounds bounds = Type.effectiveIntBounds(indexType);
@@ -1030,7 +1040,7 @@ final class ArraySliceCallTyping {
                             + " on axis "
                             + axis,
                     indexExpr);
-            return;
+            return false;
         }
         if (bounds != null && bounds.max() < 0) {
             checker.warn(
@@ -1040,7 +1050,7 @@ final class ArraySliceCallTyping {
                             + " on axis "
                             + axis,
                     indexExpr);
-            return;
+            return false;
         }
         OptionalLong extOpt = DimAlgebra.tryConstEval(axisDim);
         if (extOpt.isPresent()) {
@@ -1055,7 +1065,9 @@ final class ArraySliceCallTyping {
                                 + " of extent "
                                 + ext,
                         indexExpr);
-            } else if (bounds != null && bounds.min() >= ext) {
+                return false;
+            }
+            if (bounds != null && bounds.min() >= ext) {
                 checker.warn(
                         ownerLabel
                                 + " index out of bounds: index "
@@ -1065,8 +1077,13 @@ final class ArraySliceCallTyping {
                                 + " of extent "
                                 + ext,
                         indexExpr);
+                return false;
             }
+            return ext > 0L
+                    && ((constIdx.isPresent() && constIdx.getAsLong() >= 0L)
+                            || (bounds != null && bounds.min() >= 0L && bounds.max() < ext));
         }
+        return false;
     }
 
     /**

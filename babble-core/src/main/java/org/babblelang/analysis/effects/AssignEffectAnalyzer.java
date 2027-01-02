@@ -527,12 +527,9 @@ final class AssignEffectAnalyzer {
                             (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
                                     shape.items().get(k);
                     var dc = org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim());
-                    if (dc.isEmpty() || dc.getAsLong() <= 0L) {
-                        return false;
-                    }
-                    org.babblelang.analysis.model.IntBounds ib =
-                            Type.effectiveIntBounds(w.effectiveType(iw.indices().get(k)));
-                    if (ib == null || ib.min() < 0L || ib.max() >= dc.getAsLong()) {
+                    if (dc.isEmpty()
+                            || !NothrowGuardAnalysis.isStaticAxisInBounds(
+                                    w, iw.indices().get(k), dc.getAsLong())) {
                         return false;
                     }
                 }

@@ -108,6 +108,32 @@ final class WasmNdSeqEmitter {
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case FACTORY_SHAPED_OF -> {
+                if (ek.isPrimitive() && args.size() <= 1024) {
+                    int n = args.size();
+                    int[] elemLocals = new int[n];
+                    for (int i = 0; i < n; i++) {
+                        fn.emitAs(args.get(i), ek);
+                        elemLocals[i] = ctx.newLocal("$ndoE" + i, ts.valTypeFor(ek));
+                        c.localSet(elemLocals[i]);
+                    }
+                    int dimsLoc = dims.size() >= 2 ? emitIntArrayLocal(dims) : -1;
+                    int wt = arrOps.wrapperTypeFor(ek);
+                    int bt = arrOps.backingArrTypeFor(ek);
+                    arrOps.emitTypeDesc(fn, c, ek, toElemType(ek, op.creationTarget()));
+                    c.i32Const(0);
+                    for (int i = 0; i < n; i++) {
+                        c.localGet(elemLocals[i]);
+                    }
+                    c.arrayNewFixed(bt, n).structNew(wt);
+                    if (dims.size() >= 2) {
+                        c.localGet(dimsLoc)
+                                .localGet(dimsLoc)
+                                .call(ndOps.fnContigStrides32)
+                                .structNew(ts.ndArrayType);
+                    }
+                    ctx.stackKind = PrimitiveKind.NONE;
+                    break;
+                }
                 int dimsLoc = emitIntArrayLocal(dims);
                 int elemsLoc = ctx.newLocal("$ndoEl", WasmValType.ref(ts.anyArrType));
                 emitBoxedArray(args);

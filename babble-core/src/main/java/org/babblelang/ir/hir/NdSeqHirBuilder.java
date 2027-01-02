@@ -2,6 +2,7 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -12,6 +13,7 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.analysis.types.JavaTypeBridge;
 import org.babblelang.common.SourceSpan;
 
@@ -87,6 +89,25 @@ final class NdSeqHirBuilder {
 
     private static HirExpr lowerPlan(
             HirBuilder b, TypedExpr.SeqOp op, SeqCallPlan plan, HirExpr recv, ExprMeta callMeta) {
+        if (plan.kind() == OpKind.FACTORY_ROWS) {
+            List<TypedExpr> flatElems = tryFlattenInlineRows(op, plan);
+            if (flatElems != null) {
+                SeqCallPlan fused =
+                        SeqCallPlan.factory(
+                                OpKind.FACTORY_SHAPED_OF, plan.elemType(), plan.targetShape());
+                List<HirExpr> flatArgs = new ArrayList<>(flatElems.size());
+                for (TypedExpr e : flatElems) {
+                    flatArgs.add(b.lowerExpr(e));
+                }
+                List<HirExpr> dims = buildStaticDimExprs(b, op, fused);
+                PrimitiveKind elemKind = PrimitiveKind.of(fused.elemType());
+                LoweringTargets.ArrayCreationTarget act =
+                        b.lowering.arrayCreationTarget(op.nodeId());
+                HirArrayElementType hirElem = buildHirElementType(fused.elemType(), elemKind, act);
+                return HirExpr.Intrinsic.ndSeqOp(
+                        fused, elemKind, hirElem, act, null, dims, flatArgs, false, callMeta);
+            }
+        }
         List<HirExpr> callArgs = lowerArgs(b, op);
         List<HirExpr> dims = buildStaticDimExprs(b, op, plan);
         PrimitiveKind elemKind = PrimitiveKind.of(plan.elemType());
@@ -97,6 +118,96 @@ final class NdSeqHirBuilder {
                         && b.lowering.isUniqueTensorCoerce(op.nodeId());
         return HirExpr.Intrinsic.ndSeqOp(
                 plan, elemKind, hirElem, act, recv, dims, callArgs, uniqueSource, callMeta);
+    }
+
+    /**
+     * Fuses inline {@code array.rows(array.of(...), ...)} (including nested {@code array.rows} /
+     * {@code (array of ...).of(...)}) with statically constant shape directly into a flat {@link
+     * OpKind#FACTORY_SHAPED_OF} allocation with zero intermediate row allocations ({@code
+     * BIP108-D5}).
+     */
+    private static List<TypedExpr> tryFlattenInlineRows(TypedExpr.SeqOp op, SeqCallPlan plan) {
+        TensorShape shape = plan.targetShape();
+        if (!shape.isFixedRank()) {
+            return null;
+        }
+        int rank = shape.fixedRank();
+        long[] extents = new long[rank];
+        long prod = 1L;
+        for (int k = 0; k < rank; k++) {
+            OptionalLong c = DimAlgebra.tryConstEval(((ShapeItem.Axis) shape.items().get(k)).dim());
+            if (c.isEmpty()) {
+                return null;
+            }
+            extents[k] = c.getAsLong();
+            if (extents[k] == 0L || prod == 0L) {
+                prod = 0L;
+            } else if (extents[k] > Integer.MAX_VALUE / prod) {
+                return null;
+            } else {
+                prod *= extents[k];
+            }
+        }
+        int[] subCounts = new int[rank];
+        long suffix = 1L;
+        for (int k = rank - 1; k >= 0; k--) {
+            subCounts[k] = (int) suffix;
+            suffix = extents[k] == 0L ? 0L : suffix * extents[k];
+        }
+        PrimitiveKind targetKind = PrimitiveKind.of(plan.elemType());
+        List<TypedExpr> out = new ArrayList<>((int) prod);
+        return collectInlineRowElems(op.args(), 0, extents, subCounts, targetKind, out)
+                ? out
+                : null;
+    }
+
+    private static boolean collectInlineRowElems(
+            List<TypedExpr.CallArg> args,
+            int depth,
+            long[] extents,
+            int[] subCounts,
+            PrimitiveKind targetKind,
+            List<TypedExpr> out) {
+        int expectedSubRank = extents.length - 1 - depth;
+        for (TypedExpr.CallArg arg : args) {
+            TypedExpr e = arg.expr();
+            if (expectedSubRank == 1
+                    && e instanceof TypedExpr.ArrayNew an
+                    && an.isArrayOfFactory()
+                    && sameBackingKind(targetKind, an.elementType())
+                    && an.args().size() == subCounts[depth]
+                    && an.args().stream().noneMatch(TypedExpr.CallArg::isSpread)) {
+                for (TypedExpr.CallArg ca : an.args()) {
+                    out.add(ca.expr());
+                }
+                continue;
+            }
+            if (e instanceof TypedExpr.SeqOp sub && !isNullSafe(sub)) {
+                OpKind subKind = sub.plan().kind();
+                if (subKind == OpKind.FACTORY_SHAPED_OF
+                        && sameBackingKind(targetKind, sub.plan().elemType())
+                        && sub.plan().targetShape().fixedRank() == expectedSubRank
+                        && sub.args().size() == subCounts[depth]) {
+                    for (TypedExpr.CallArg ca : sub.args()) {
+                        out.add(ca.expr());
+                    }
+                    continue;
+                }
+                if (expectedSubRank >= 2
+                        && subKind == OpKind.FACTORY_ROWS
+                        && sameBackingKind(targetKind, sub.plan().elemType())
+                        && collectInlineRowElems(
+                                sub.args(), depth + 1, extents, subCounts, targetKind, out)) {
+                    continue;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean sameBackingKind(PrimitiveKind targetKind, Type rowElemType) {
+        return targetKind == PrimitiveKind.NONE || PrimitiveKind.of(rowElemType) == targetKind;
     }
 
     private static HirExpr tryLowerRank1FastPath(
