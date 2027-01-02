@@ -74,6 +74,7 @@ Reading a probe line:
 - **`event budget exhausted`**: a hot branch that keeps taking one arm; its other arms are unseen, not proven missed.
 - **`PROBES FAILED`**: the debugger gave up (its reason follows); `--recycle` and retry.
 - **Cache-dependent code** (`BytecodeEffectAnalyzer`, `Types`, `JavaClass`, axiom lookups): a warm worker may have filled the cache in an earlier attempt; rerun misses with `--confirm` (`probeConfirm=fresh`).
+- **Post-`InlinePass` backend call targets** (`JvmDeadTensorOrigin`, `HirEmitter`, `CallEmitter`): test inside a local `fn` (top-level code runs in `namespaceScope`), keep small callees un-inlined at `-O1`/`-O2` when probing call-site lowering, and use `def _ = f(...)` rather than `discard(f(...))` when builtin arguments are treated as opaque sinks.
 
 Each attempt costs tens of milliseconds: iterate freely, one change at a time. The draft is done when `probe.py` exits `0` and its expectations survive your review.
 
