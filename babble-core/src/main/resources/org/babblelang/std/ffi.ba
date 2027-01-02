@@ -1,22 +1,25 @@
-# Layer 2: Portable Foreign-Function Boundary Core (BIP051-D1, BIP051-D12, BIP051-D15).
-# Zero host dependencies; works identically on JVM, wasm-js, and wasm-bare.
+# Portable foreign-function boundary types (`ByteSlice`, `Arena`, `withArena`, and C-string codecs).
+#
+# Zero host dependencies; works identically on JVM, `wasm-js`, and `wasm-bare`.
 
 def text = import("std/text")
 
+# Category of failure reported by an `FfiError`.
 export def FfiErrorKind = enum (
-    def LIBRARY_NOT_FOUND
-    def SYMBOL_NOT_FOUND
-    def INVALID_SIGNATURE
-    def OUT_OF_BOUNDS
-    def ARENA_CLOSED
-    def UNSUPPORTED
-    def OTHER
+    def LIBRARY_NOT_FOUND  # Requested native library could not be located or loaded.
+    def SYMBOL_NOT_FOUND   # Requested foreign symbol or class could not be resolved.
+    def INVALID_SIGNATURE  # Foreign call signature is malformed or unsupported.
+    def OUT_OF_BOUNDS      # Buffer offset, length, or allocation size is out of bounds.
+    def ARENA_CLOSED       # Accessed a `ByteSlice` or `Arena` after the arena was closed.
+    def UNSUPPORTED        # Operation is not supported on this target or runtime.
+    def OTHER              # Unclassified FFI error.
 )
 
+# Structured foreign-function exception payload.
 export def FfiError = record (
-    kind: FfiErrorKind,
-    symbol: string,
-    message: string
+    kind: FfiErrorKind,  # Error category.
+    symbol: string,      # Associated library, symbol, or operation name.
+    message: string,     # Human-readable diagnostic message.
 )
 
 def toSignedByte = fn (u: int): byte -> (
@@ -24,10 +27,11 @@ def toSignedByte = fn (u: int): byte -> (
     byte(if m >= 128 then (m - 256) else (m))
 )
 
+# Bounds-checked, arena-invalidatable byte view with little-endian and big-endian scalar codecs.
 export def ByteSlice = class (
     private def backing: mut shared array of byte,
     private def baseOffset: int = 0,
-    sliceLen: int = -1
+    sliceLen: int = -1,  # View length in bytes, or negative to span to the end of `backing`.
 ) implements MemoryBuffer (
     private def actualLen: int = if sliceLen < 0 then (this.backing.size() - this.baseOffset) else (sliceLen)
     private var alive: bool = true
@@ -38,6 +42,7 @@ export def ByteSlice = class (
         )
     )
 
+    # Marks this slice invalid so subsequent reads or writes throw `FfiErrorKind.ARENA_CLOSED`.
     def invalidate = fn mut (): void -> (
         this.alive = false
         null
@@ -68,7 +73,11 @@ export def ByteSlice = class (
         null
     )
 
-    def slice = fn mut shared (off: int, len: int): mut shared ByteSlice -> (
+    # Returns a zero-copy sub-slice covering `[off, off + len)`.
+    def slice = fn mut shared (
+        off: int,  # Starting byte offset.
+        len: int,  # Sub-slice length in bytes.
+    ): mut shared ByteSlice -> (
         this.checkRange(off, len)
         ByteSlice(this.backing, this.baseOffset + off, len)
     )
@@ -99,6 +108,7 @@ export def ByteSlice = class (
         null
     )
 
+    # Copies the entire slice into a fresh `array of byte`.
     def toBytes = fn (): mut unique array of byte -> (
         def out = array of byte (this.actualLen)
         var i = 0
@@ -109,14 +119,16 @@ export def ByteSlice = class (
         out
     )
 
-    # Little-endian & big-endian scalar codecs using BIP051-I0 bitwise ops
+    # --- Little-endian and big-endian scalar codecs ---
 
+    # Reads a signed 16-bit little-endian integer at byte offset `off`.
     def readI16Le = fn (off: int): int -> (
         this.checkRange(off, 2)
         def u = this.uByte(off) | (this.uByte(off + 1) << 8)
         if (u & 32768) != 0 then (u | -65536) else (u)
     )
 
+    # Writes the low 16 bits of `v` in little-endian order at `off`.
     def writeI16Le = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 2)
         this.backing.set(this.baseOffset + off, toSignedByte(v))
@@ -124,12 +136,14 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a signed 16-bit big-endian integer at byte offset `off`.
     def readI16Be = fn (off: int): int -> (
         this.checkRange(off, 2)
         def u = (this.uByte(off) << 8) | this.uByte(off + 1)
         if (u & 32768) != 0 then (u | -65536) else (u)
     )
 
+    # Writes the low 16 bits of `v` in big-endian order at `off`.
     def writeI16Be = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 2)
         this.backing.set(this.baseOffset + off, toSignedByte(v >>> 8))
@@ -137,11 +151,13 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a signed 32-bit little-endian integer at byte offset `off`.
     def readI32Le = fn (off: int): int -> (
         this.checkRange(off, 4)
         this.uByte(off) | (this.uByte(off + 1) << 8) | (this.uByte(off + 2) << 16) | (this.uByte(off + 3) << 24)
     )
 
+    # Writes 32-bit integer `v` in little-endian order at `off`.
     def writeI32Le = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 4)
         this.backing.set(this.baseOffset + off, toSignedByte(v))
@@ -151,11 +167,13 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a signed 32-bit big-endian integer at byte offset `off`.
     def readI32Be = fn (off: int): int -> (
         this.checkRange(off, 4)
         (this.uByte(off) << 24) | (this.uByte(off + 1) << 16) | (this.uByte(off + 2) << 8) | this.uByte(off + 3)
     )
 
+    # Writes 32-bit integer `v` in big-endian order at `off`.
     def writeI32Be = fn mut (off: int, v: int): void -> (
         this.checkRange(off, 4)
         this.backing.set(this.baseOffset + off, toSignedByte(v >>> 24))
@@ -165,6 +183,7 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a signed 64-bit little-endian integer at byte offset `off`.
     def readI64Le = fn (off: int): long -> (
         this.checkRange(off, 8)
         def lo = long(this.readI32Le(off)) & 4294967295L
@@ -172,6 +191,7 @@ export def ByteSlice = class (
         lo | (hi << 32)
     )
 
+    # Writes 64-bit integer `v` in little-endian order at `off`.
     def writeI64Le = fn mut (off: int, v: long): void -> (
         this.checkRange(off, 8)
         var i = 0
@@ -182,6 +202,7 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a signed 64-bit big-endian integer at byte offset `off`.
     def readI64Be = fn (off: int): long -> (
         this.checkRange(off, 8)
         def hi = long(this.readI32Be(off))
@@ -189,6 +210,7 @@ export def ByteSlice = class (
         (hi << 32) | lo
     )
 
+    # Writes 64-bit integer `v` in big-endian order at `off`.
     def writeI64Be = fn mut (off: int, v: long): void -> (
         this.checkRange(off, 8)
         var i = 0
@@ -199,42 +221,52 @@ export def ByteSlice = class (
         null
     )
 
+    # Reads a 32-bit little-endian IEEE-754 float at byte offset `off`.
     def readF32Le = fn (off: int): float -> (java.lang.Float.intBitsToFloat(this.readI32Le(off)))
 
+    # Writes a 32-bit little-endian IEEE-754 float at `off`.
     def writeF32Le = fn mut (off: int, v: float): void -> (
         this.writeI32Le(off, java.lang.Float.floatToRawIntBits(v))
     )
 
+    # Reads a 32-bit big-endian IEEE-754 float at byte offset `off`.
     def readF32Be = fn (off: int): float -> (java.lang.Float.intBitsToFloat(this.readI32Be(off)))
 
+    # Writes a 32-bit big-endian IEEE-754 float at `off`.
     def writeF32Be = fn mut (off: int, v: float): void -> (
         this.writeI32Be(off, java.lang.Float.floatToRawIntBits(v))
     )
 
+    # Reads a 64-bit little-endian IEEE-754 double at byte offset `off`.
     def readF64Le = fn (off: int): double -> (java.lang.Double.longBitsToDouble(this.readI64Le(off)))
 
+    # Writes a 64-bit little-endian IEEE-754 double at `off`.
     def writeF64Le = fn mut (off: int, v: double): void -> (
         this.writeI64Le(off, java.lang.Double.doubleToRawLongBits(v))
     )
 
+    # Reads a 64-bit big-endian IEEE-754 double at byte offset `off`.
     def readF64Be = fn (off: int): double -> (java.lang.Double.longBitsToDouble(this.readI64Be(off)))
 
+    # Writes a 64-bit big-endian IEEE-754 double at `off`.
     def writeF64Be = fn mut (off: int, v: double): void -> (
         this.writeI64Be(off, java.lang.Double.doubleToRawLongBits(v))
     )
 )
 
-# Confined deterministic allocation scope (BIP051-D12).
-# Tracks every allocated ByteSlice so slices are aliased by the Arena (rejecting escape out of
-# withArena at compile time) and deterministically invalidated on close() at runtime.
+# Confined deterministic allocation scope that invalidates every allocated `ByteSlice` on `close()`.
 export def Arena = class () implements Closer (
     private def slices: mut list of mut ByteSlice = list()
     private var closed: bool = false
     private var allocatedBytes: int = 0
 
+    # Returns `true` after `close()` has been called.
     def isClosed = fn (): bool -> (this.closed)
+
+    # Returns the cumulative number of bytes allocated from this arena.
     def totalAllocated = fn (): int -> (this.allocatedBytes)
 
+    # Allocates a zero-initialized `ByteSlice` of `size` bytes owned by this arena.
     def alloc = fn mut (size: int): mut ByteSlice -> (
         if this.closed then (throw FfiError(FfiErrorKind.ARENA_CLOSED, "Arena.alloc", "Arena is closed"))
         if size < 0 then (throw FfiError(FfiErrorKind.OUT_OF_BOUNDS, "Arena.alloc", "Negative size"))
@@ -256,9 +288,10 @@ export def Arena = class () implements Closer (
     )
 )
 
-# Scoped arena: callback receives a borrowed mutable Arena and must return a unique/immutable value,
-# statically rejecting any attempt to return the Arena or a borrowed ByteSlice after close (BIP051-D12).
-export def withArena of T = fn calling f (f: fn (mut Arena): mut unique T): mut unique T -> (
+# Runs `f` with a fresh borrowed `Arena` and unconditionally closes and invalidates all allocations on exit.
+export def withArena of T = fn calling f (
+    f: fn (mut Arena): mut unique T,  # Scoped callback receiving the borrowed `Arena`.
+): mut unique T -> (
     def arena = Arena()
     try (
         f(arena)
@@ -267,8 +300,13 @@ export def withArena of T = fn calling f (f: fn (mut Arena): mut unique T): mut 
     )
 )
 
-# Null-terminated UTF-8 C-string marshaling over ByteSlice & Arena
-export def toCString = fn (s: string, arena: mut Arena): mut ByteSlice -> (
+# --- Null-terminated UTF-8 C-string marshaling ---
+
+# Allocates a NUL-terminated UTF-8 copy of `s` inside `arena`.
+export def toCString = fn (
+    s: string,         # Source string to encode.
+    arena: mut Arena,  # Arena owning the returned `ByteSlice`.
+): mut ByteSlice -> (
     def bytes = text.encodeUtf8(s)
     def slice = arena.alloc(bytes.size() + 1)
     if bytes.size() > 0 then (slice.copyFrom(0, bytes, 0, bytes.size()))
@@ -276,7 +314,10 @@ export def toCString = fn (s: string, arena: mut Arena): mut ByteSlice -> (
     slice
 )
 
-export def fromCString = fn (buf: ByteSlice): string? -> (
+# Decodes bytes up to the first `0` byte (or end of `buf`) as strict UTF-8, or returns `null` if invalid UTF-8.
+export def fromCString = fn (
+    buf: ByteSlice,  # NUL-terminated UTF-8 byte view.
+): string? -> (
     var len = 0
     def limit = buf.size()
     while len < limit and buf.getByte(len) != byte(0) do (

@@ -1,7 +1,13 @@
-# Pure portable IEEE-754 fused multiply-add (BIP077-D6).
-# Matches java.lang.Math.fma(float, float, float) and java.lang.Math.fma(double, double, double).
+# Pure portable IEEE-754 fused multiply-add kernels.
+#
+# Computes `a * b + c` with a single final rounding, matching hardware FMA across all targets.
 
-export def fmaFloat = fn nothrow threadsafe (a: float, b: float, c: float): float -> (
+# Computes the IEEE-754 single-precision fused multiply-add `(a * b) + c` with one rounding.
+export def fmaFloat = fn nothrow threadsafe (
+    a: float,  # First multiplicand.
+    b: float,  # Second multiplicand.
+    c: float,  # Addend.
+): float -> (
     if not java.lang.Float.isFinite(a) or not java.lang.Float.isFinite(b) or not java.lang.Float.isFinite(c) then (
         a * b + c
     ) else (
@@ -54,7 +60,12 @@ def scalePow2 = fn nothrow threadsafe (x: double, expDelta: int): double -> (
     )
 )
 
-export def fmaDouble = fn nothrow threadsafe (a: double, b: double, c: double): double -> (
+# Computes the IEEE-754 double-precision fused multiply-add `(a * b) + c` with one rounding.
+export def fmaDouble = fn nothrow threadsafe (
+    a: double,  # First multiplicand.
+    b: double,  # Second multiplicand.
+    c: double,  # Addend.
+): double -> (
     if not java.lang.Double.isFinite(a) or not java.lang.Double.isFinite(b) or not java.lang.Double.isFinite(c) then (
         a * b + c
     ) else if a == 0.0 or b == 0.0 then (

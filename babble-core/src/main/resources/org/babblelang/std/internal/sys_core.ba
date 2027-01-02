@@ -1,46 +1,60 @@
-# Internal Layer 2: Portable core definitions for std/sys (BIP051-D2, BIP051-D15, BIP051-D23).
-# Zero host dependencies; safe on JVM, wasm-js, and wasm-bare.
+# Portable system types, allocators, bump arenas, linear-memory buffers, and deterministic PRNGs.
+#
+# Zero host dependencies; safe on JVM, `wasm-js`, and `wasm-bare`.
 
 def text = import("std/text")
 
+# Category of failure reported by a `SysError`.
 export def SysErrorKind = enum (
-    def PERMISSION_DENIED
-    def NOT_FOUND
-    def EXEC_FAILED
-    def INVALID_ARGUMENT
-    def UNSUPPORTED
-    def OTHER
+    def PERMISSION_DENIED  # Host denied permission for the requested system operation.
+    def NOT_FOUND          # Target resource or executable was not found.
+    def EXEC_FAILED        # Subprocess launch or execution failed.
+    def INVALID_ARGUMENT   # Invalid size, bound, or command argument.
+    def UNSUPPORTED        # Operation is not supported on this target.
+    def OTHER              # Unclassified system failure.
 )
 
+# Structured system exception payload.
 export def SysError = record (
-    kind: SysErrorKind,
-    code: int,
-    message: string
+    kind: SysErrorKind,  # Error category.
+    code: int,           # Platform error or exit code (`-1` when unavailable).
+    message: string,     # Human-readable diagnostic message.
 )
 
+# Static and host-reported runtime environment metadata.
 export def RuntimeInfo = record (
-    target: string,
-    os: string,
-    arch: string,
-    cpuCount: int
+    target: string,  # Compilation target (`"jvm"`, `"wasm-js"`, or `"wasm-bare"`).
+    os: string,      # Operating system name.
+    arch: string,    # CPU architecture name.
+    cpuCount: int,   # Available hardware thread/CPU count.
 )
 
+# Captured exit code and output streams from a completed subprocess.
 export def ProcessResult = record (
-    exitCode: int,
-    stdout: string,
-    stderr: string
+    exitCode: int,   # Process exit status (`0` indicates success).
+    stdout: string,  # Captured standard output decoded as UTF-8.
+    stderr: string,  # Captured standard error decoded as UTF-8.
 )
 
+# Capability interface for reading process environment variables.
 export def Env = interface (
+    # Returns the value of environment variable `name`, or `null` if unset.
     def get: fn io (name: string): string?
+
+    # Returns a snapshot map of all environment variables.
     def all: fn io (): map of (string, string)
 )
 
+# Capability interface for process exit and subprocess execution.
 export def Process = interface (
+    # Terminates the current process with exit status `code`.
     def exit: fn io (code: int): void
+
+    # Executes command `cmd` (program name followed by arguments) and returns its captured `ProcessResult`.
     def exec: fn io (cmd: list of string): ProcessResult
 )
 
+# Garbage-collected byte-array implementation of `MemoryBuffer`.
 export def HeapMemoryBuffer = class (
     private def buf: mut array of byte
 ) implements MemoryBuffer (
@@ -86,6 +100,7 @@ export def HeapMemoryBuffer = class (
     )
 )
 
+# Default heap-backed `Allocator` returning `HeapMemoryBuffer` instances.
 export def SystemAllocator = class () implements Allocator (
     def alloc = fn mut (size: int, align: int = 8): mut unique MemoryBuffer -> (
         if size < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
@@ -103,16 +118,26 @@ export def SystemAllocator = class () implements Allocator (
     )
 )
 
+# Fixed-capacity bump-pointer arena over any `MemoryBuffer`.
 export def BumpArena = class (
     private def backing: mut MemoryBuffer
 ) (
     private var cursor: int = 0
 
+    # Returns total arena capacity in bytes.
     def capacity = fn (): int -> (this.backing.size())
+
+    # Returns bytes allocated since creation or the last `reset()`.
     def used = fn (): int -> (this.cursor)
+
+    # Returns unallocated bytes remaining in the arena.
     def remaining = fn (): int -> (this.backing.size() - this.cursor)
 
-    def allocOffset = fn mut (len: int, align: int = 8): int -> (
+    # Reserves `len` bytes aligned to `align` and returns the starting byte offset; throws `SysError` on exhaustion.
+    def allocOffset = fn mut (
+        len: int,        # Byte count to reserve.
+        align: int = 8,  # Alignment in bytes.
+    ): int -> (
         if len < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
         def a = if align <= 1 then (1) else (align)
         def rem = this.cursor % a
@@ -124,21 +149,24 @@ export def BumpArena = class (
         aligned
     )
 
+    # Reads a byte at `index` in the backing buffer.
     def getByte = fn (index: int): byte -> (this.backing.getByte(index))
 
+    # Writes byte `value` at `index` in the backing buffer.
     def setByte = fn mut (index: int, value: byte): void -> (
         this.backing.setByte(index, value)
     )
 
+    # Resets the bump cursor to `0`, reusing the backing capacity.
     def reset = fn mut (): void -> (
         this.cursor = 0
         null
     )
 )
 
-# Explicit linear-memory buffer portable/JVM implementation (BIP089-D6, BIP089-D7).
-# WebAssembly targets (wasm-js & wasm-bare) overlay this with $mem_local intrinsics in
-# std/internal/sys_linear_wasm.ba.
+# Explicitly releasable linear-memory `MemoryBuffer` with little-endian scalar accessors.
+#
+# Backed by a GC byte array on JVM/Interpreter and by native Wasm linear memory on `wasm-js` / `wasm-bare`.
 export def LinearMemoryBuffer = class (
     private var backing: mut array of byte,
     private def len: int,
@@ -153,6 +181,7 @@ export def LinearMemoryBuffer = class (
 
     def size = fn (): int -> (this.len)
 
+    # Returns `true` if this buffer has not been released or reallocated.
     def isAlive = fn (): bool -> (this.alive)
 
     def getByte = fn (index: int): byte -> (
@@ -166,45 +195,53 @@ export def LinearMemoryBuffer = class (
         null
     )
 
+    # Reads an unsigned 16-bit little-endian integer at byte offset `offset`.
     def getI16LE = fn (offset: int): int -> (
         literally (this.checkAlive())
         this.backing.getU16LE(offset)
     )
 
+    # Reads a signed 32-bit little-endian integer at byte offset `offset`.
     def getI32LE = fn (offset: int): int -> (
         literally (this.checkAlive())
         this.backing.getI32LE(offset)
     )
 
+    # Reads a signed 64-bit little-endian integer at byte offset `offset`.
     def getI64LE = fn (offset: int): long -> (
         literally (this.checkAlive())
         this.backing.getI64LE(offset)
     )
 
+    # Writes the low 16 bits of `value` in little-endian order at `offset`.
     def setI16LE = fn mut (offset: int, value: int): void -> (
         literally (this.checkAlive())
         this.backing.setI16LE(offset, value)
         null
     )
 
+    # Writes 32-bit integer `value` in little-endian order at `offset`.
     def setI32LE = fn mut (offset: int, value: int): void -> (
         literally (this.checkAlive())
         this.backing.setI32LE(offset, value)
         null
     )
 
+    # Writes 64-bit integer `value` in little-endian order at `offset`.
     def setI64LE = fn mut (offset: int, value: long): void -> (
         literally (this.checkAlive())
         this.backing.setI64LE(offset, value)
         null
     )
 
+    # Fills `count` bytes starting at `offset` with `value`.
     def fill = fn mut (offset: int, count: int, value: byte): void -> (
         literally (this.checkAlive())
         this.backing.fill(value, offset, offset + count)
         null
     )
 
+    # Copies `count` bytes within this buffer from `srcOff` to `dstOff`.
     def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (
         literally (this.checkAlive())
         this.backing.copyTo(this.backing, dstOff, srcOff, count)
@@ -223,6 +260,7 @@ export def LinearMemoryBuffer = class (
         null
     )
 
+    # Releases the underlying buffer; subsequent accesses throw until reallocated.
     def release = fn mut (): void -> (
         literally (this.checkAlive())
         this.alive = false
@@ -230,6 +268,7 @@ export def LinearMemoryBuffer = class (
         null
     )
 
+    # Reallocates this buffer to `newSize` bytes, invalidating `this` and returning the new buffer.
     def reallocRaw = fn mut (newSize: int): mut unique LinearMemoryBuffer -> (
         literally (this.checkAlive())
         this.alive = false
@@ -241,16 +280,20 @@ export def LinearMemoryBuffer = class (
     )
 )
 
+# `Allocator` producing explicitly releasable `LinearMemoryBuffer` instances.
 export def LinearAllocator = class () implements Allocator (
+    # Allocates a zero-initialized `LinearMemoryBuffer` of `size` bytes.
     def allocLinear = fn mut (size: int, align: int = 8): mut unique LinearMemoryBuffer -> (
         if size < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         LinearMemoryBuffer(array of byte (size), size, true)
     )
 
+    # Releases a `LinearMemoryBuffer` previously allocated by this allocator.
     def freeLinear = fn mut (buf: mut unique LinearMemoryBuffer): void -> (
         buf.release()
     )
 
+    # Resizes `buf` to `newSize` bytes, returning the reallocated `LinearMemoryBuffer`.
     def reallocLinear = fn mut (buf: mut unique LinearMemoryBuffer, newSize: int, align: int = 8): mut unique LinearMemoryBuffer -> (
         if newSize < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative allocation size"))
         buf.reallocRaw(newSize)
@@ -284,15 +327,22 @@ export def LinearAllocator = class () implements Allocator (
     )
 )
 
+# Fixed-capacity bump-pointer arena over a `LinearMemoryBuffer`.
 export def LinearBumpArena = class (
     private def backing: mut LinearMemoryBuffer
 ) (
     private var cursor: int = 0
 
+    # Returns total arena capacity in bytes.
     def capacity = fn (): int -> (this.backing.size())
+
+    # Returns bytes allocated since creation or the last `reset()`.
     def used = fn (): int -> (this.cursor)
+
+    # Returns unallocated bytes remaining in the arena.
     def remaining = fn (): int -> (this.backing.size() - this.cursor)
 
+    # Reserves `len` bytes aligned to `align` and returns the starting byte offset; throws `SysError` on exhaustion.
     def allocOffset = fn mut (len: int, align: int = 16): int -> (
         if len < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative bump size"))
         def a = if align <= 1 then (1) else (align)
@@ -305,20 +355,43 @@ export def LinearBumpArena = class (
         aligned
     )
 
+    # Reads a byte at `index`.
     def getByte = fn (index: int): byte -> (this.backing.getByte(index))
+
+    # Writes byte `value` at `index`.
     def setByte = fn mut (index: int, value: byte): void -> (this.backing.setByte(index, value))
+
+    # Reads an unsigned 16-bit little-endian integer at `offset`.
     def getI16LE = fn (offset: int): int -> (this.backing.getI16LE(offset))
+
+    # Reads a signed 32-bit little-endian integer at `offset`.
     def getI32LE = fn (offset: int): int -> (this.backing.getI32LE(offset))
+
+    # Reads a signed 64-bit little-endian integer at `offset`.
     def getI64LE = fn (offset: int): long -> (this.backing.getI64LE(offset))
+
+    # Writes a little-endian 16-bit integer at `offset`.
     def setI16LE = fn mut (offset: int, value: int): void -> (this.backing.setI16LE(offset, value))
+
+    # Writes a little-endian 32-bit integer at `offset`.
     def setI32LE = fn mut (offset: int, value: int): void -> (this.backing.setI32LE(offset, value))
+
+    # Writes a little-endian 64-bit integer at `offset`.
     def setI64LE = fn mut (offset: int, value: long): void -> (this.backing.setI64LE(offset, value))
+
+    # Fills `count` bytes starting at `offset` with `value`.
     def fill = fn mut (offset: int, count: int, value: byte): void -> (this.backing.fill(offset, count, value))
+
+    # Copies `count` bytes within the arena from `srcOff` to `dstOff`.
     def copyWithin = fn mut (dstOff: int, srcOff: int, count: int): void -> (this.backing.copyWithin(dstOff, srcOff, count))
+
+    # Resets the bump cursor to `0`, reusing the backing buffer.
     def reset = fn mut (): void -> (
         this.cursor = 0
         null
     )
+
+    # Releases the backing `LinearMemoryBuffer`.
     def release = fn mut (): void -> (
         this.backing.release()
     )
@@ -332,18 +405,31 @@ def splitMix64Next = fn (state: long): long -> (
     z ^ (z >>> 31)
 )
 
-# Shared PRNG interface implemented by both Rng (Xoshiro256**) and Lcg32 (BIP083-D6).
+# Shared deterministic pseudo-random number generator interface.
 export def Random = interface (
+    # Returns the next pseudo-random 32-bit signed integer.
     def nextInt: fn mut (): int
+
+    # Returns a pseudo-random integer in `[0, bound)`; throws `SysError` if `bound <= 0`.
     def nextIntBound: fn mut (bound: int): int
+
+    # Returns a uniform pseudo-random `double` in `[0.0, 1.0)`.
     def nextDouble: fn mut (): double
+
+    # Returns a uniform pseudo-random `float` in `[0.0f, 1.0f)`.
     def nextFloat: fn mut (): float
+
+    # Returns a pseudo-random boolean.
     def nextBool: fn mut (): bool
+
+    # Returns a uniform pseudo-random `double` in `[minVal, maxVal)`.
     def nextRange: fn mut (minVal: double, maxVal: double): double
 )
 
-# Pure deterministic Xoshiro256** PRNG (BIP051-I5, uses BIP051-I0 64-bit bitwise ops)
-export def Rng = class (seed: long = -7046029254386353131L) implements Random (
+# Pure deterministic `Xoshiro256**` PRNG seeded via `SplitMix64`.
+export def Rng = class (
+    seed: long = -7046029254386353131L,  # 64-bit initial seed.
+) implements Random (
     private var s0: long = 0L
     private var s1: long = 0L
     private var s2: long = 0L
@@ -361,6 +447,7 @@ export def Rng = class (seed: long = -7046029254386353131L) implements Random (
         this.s3 = splitMix64Next(sm)
     )
 
+    # Returns the next pseudo-random 64-bit signed integer.
     def nextLong = fn mut (): long -> (
         def result = java.lang.Long.rotateLeft(this.s1 * 5L, 7) * 9L
         def t = this.s1 << 17
@@ -395,6 +482,7 @@ export def Rng = class (seed: long = -7046029254386353131L) implements Random (
         minVal + (maxVal - minVal) * this.nextDouble()
     )
 
+    # Generates `n` deterministic pseudo-random bytes; throws `SysError` if `n < 0`.
     def nextBytes = fn mut (n: int): mut unique array of byte -> (
         if n < 0 then (throw SysError(SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
         def out = array of byte (n)
@@ -413,8 +501,10 @@ export def Rng = class (seed: long = -7046029254386353131L) implements Random (
     )
 )
 
-# Deterministic 32-bit LCG PRNG matching examples/raytracer/core/rng.ba bit-for-bit (BIP051-D23).
-export def Lcg32 = class (private var seed: int = 1337) implements Random (
+# Deterministic 32-bit linear congruential generator (`1664525 * state + 1013904223`).
+export def Lcg32 = class (
+    private var seed: int = 1337,  # 32-bit initial state.
+) implements Random (
     def nextInt = fn mut (): int -> (
         this.seed = this.seed * 1664525 + 1013904223
         this.seed
@@ -447,12 +537,15 @@ export def Lcg32 = class (private var seed: int = 1337) implements Random (
         minVal + (maxVal - minVal) * this.nextDouble()
     )
 
+    # Returns the current raw 32-bit generator state.
     def getState = fn nothrow (): int -> (this.seed)
 
+    # Resets the generator state to `newSeed`.
     def reset = fn mut nothrow (newSeed: int): void -> (
         this.seed = newSeed
     )
 ) static (
+    # Constructs a deterministic per-row `Lcg32` warmed up by three steps from `seed + row * 1000003`.
     def forRow = fn (seed: int, row: int): mut unique Lcg32 -> (
         def rng = this(seed + row * 1000003)
         rng.nextInt()
@@ -462,7 +555,14 @@ export def Lcg32 = class (private var seed: int = 1337) implements Random (
     )
 )
 
-export def resolveCacheDir = fn (appName: string, osName: string, home: string?, xdgCache: string?, localAppData: string?): string? -> (
+# Resolves the platform-appropriate cache directory for `appName` from OS and environment inputs, or returns `null` if none is available.
+export def resolveCacheDir = fn (
+    appName: string,        # Application subdirectory name.
+    osName: string,         # Operating system name string.
+    home: string?,          # User home directory, if known.
+    xdgCache: string?,      # `XDG_CACHE_HOME` override, if set.
+    localAppData: string?,  # Windows `LOCALAPPDATA` directory, if set.
+): string? -> (
     if xdgCache != null and xdgCache.length() > 0 then (
         return xdgCache + "/" + appName
     )

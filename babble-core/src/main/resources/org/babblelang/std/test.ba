@@ -1,5 +1,6 @@
-# Layer 1: Pure Portable Unit Test Framework (BIP088-D1, D2, D3, D4).
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Pure portable unit-testing, assertion, property-based generator, and test-runner framework.
+#
+# Zero host imports; safe on JVM, `wasm-js`, and `wasm-bare`. For temporary directories, snapshots, and CLI argument parsing, see `std/test/host`.
 
 def gen = import("./internal/test_gen.ba")
 def ta = import("./internal/test_assert.ba")

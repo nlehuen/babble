@@ -1,5 +1,6 @@
-# Internal helper reading the process ambient CLI args without shadowing in std/sys.jvm.ba.
+# Internal JVM CLI argument reader isolated from `std/sys.jvm.ba` export shadowing.
 
+# Copies the ambient process CLI `args` into an immutable `list of string`.
 export def readCliArgs = fn (): unique list of string -> (
     def out = list of string ()
     for a in args do (out.add(a))

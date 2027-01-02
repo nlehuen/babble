@@ -1,5 +1,6 @@
-# Layer 3: WebAssembly/JS overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
-# Uses node:fs synchronous host imports when running under Node.js.
+# Streams, buffered I/O, paths, and WebAssembly/JS filesystem handles.
+#
+# Provides ambient `fs`, `stdin`, `stdout`, `stderr`, `rawStdout`, `rawStderr`, and convenience text/line I/O helpers backed by Node.js host imports.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
@@ -334,23 +335,45 @@ def JsRawStdWriter = class (private def isErr: bool) implements core.Writer (
     def flush = fn mut io (): void -> ()
 )
 
+# Ambient host filesystem capability backed by Node.js `node:fs` imports.
 export def fs: core.Fs = JsFs()
+
+# Ambient standard input byte stream (always at EOF under the JS host shim).
 export def stdin: mut core.Reader = JsEmptyStdin()
+
+# Ambient standard output writer routed to the JS host runtime.
 export def stdout: mut core.Writer = JsStdWriter(false)
+
+# Ambient standard error writer routed to the JS host runtime.
 export def stderr: mut core.Writer = JsStdWriter(true)
+
+# Ambient raw binary standard output writer routed to the JS host runtime.
 export def rawStdout: mut core.Writer = JsRawStdWriter(false)
+
+# Ambient raw binary standard error writer routed to the JS host runtime.
 export def rawStderr: mut core.Writer = JsRawStdWriter(true)
 
+# Reads the entire UTF-8 text of file `p` using `fsObj` (defaults to the ambient `fs`).
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
+
+# Writes UTF-8 text either to a filesystem path or to an open `Writer`.
 export def writeText = overload (
+    # Encodes `content` as UTF-8 and writes it to file `p` via `fsObj`.
     fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (fsObj.writeText(p, content)),
+    # Encodes `s` as UTF-8 and writes it to `w`, optionally flushing afterwards.
     fn io (w: mut core.Writer, s: string, flush: bool = false): void -> (core.writeTextTo(w, s, flush))
 )
 
+# Writes `s` to `stdout` without a trailing newline.
 export def print = fn io (s: string): void -> (wasm.babble_io.write_stdout(s))
+
+# Writes `s` to `stderr` without a trailing newline.
 export def eprint = fn io (s: string): void -> (wasm.babble_io.write_stderr(s))
+
+# Writes `s` followed by a newline to `stderr`.
 export def eprintln = fn io (s: string = ""): void -> (wasm.babble_io.write_stderr(s + "\n"))
 
+# Reads one `\n`- or `\r\n`-terminated UTF-8 line from `stdin`, or returns `null` at EOF.
 export def readLine = fn io (): string? -> (
     def br = core.BufferedReader(stdin, 1)
     br.readLine()

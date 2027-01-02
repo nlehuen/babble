@@ -1,6 +1,6 @@
-# Layer 3: JVM overlay for std/io (BIP051-D4, BIP051-D7, BIP051-D19).
-# Uses thread-safe integer handle tables so FileReader/FileWriter are unique and borrow-clean
-# for io.using() borrowed escape enforcement without weakening Java io soundness.
+# Streams, buffered I/O, paths, memory-mapped files, and JVM filesystem handles.
+#
+# Provides ambient `fs`, `stdin`, `stdout`, `stderr`, `rawStdout`, `rawStderr`, and convenience text/line I/O helpers backed by `java.nio.file` and `java.io`.
 
 def core = import("./internal/io_core.ba")
 def text = import("std/text")
@@ -507,34 +507,54 @@ def JvmRawStreamWriter = class (
     )
 )
 
+# Ambient host filesystem capability backed by `java.nio.file`.
 export def fs: core.Fs = JvmFs()
+
+# Ambient standard input byte stream.
 export def stdin: mut core.Reader = JvmStdinReader()
+
+# Ambient standard output writer (routed through the Babble runtime's active output stream).
 export def stdout: mut core.Writer = JvmPrintWriterAdapter(false)
+
+# Ambient standard error writer (routed through the Babble runtime's active error stream).
 export def stderr: mut core.Writer = JvmPrintWriterAdapter(true)
+
+# Ambient unbuffered standard output writer writing raw bytes directly to `System.out`.
 export def rawStdout: mut core.Writer = JvmRawStreamWriter(false)
+
+# Ambient unbuffered standard error writer writing raw bytes directly to `System.err`.
 export def rawStderr: mut core.Writer = JvmRawStreamWriter(true)
 
+# Reads the entire UTF-8 text of file `p` using `fsObj` (defaults to the ambient `fs`).
 export def readText = fn io (p: core.Path | string, fsObj: core.Fs = fs): string -> (fsObj.readText(p))
+
+# Writes UTF-8 text either to a filesystem path or to an open `Writer`.
 export def writeText = overload (
+    # Encodes `content` as UTF-8 and writes it to file `p` via `fsObj`.
     fn io (p: core.Path | string, content: string, fsObj: core.Fs = fs): void -> (fsObj.writeText(p, content)),
+    # Encodes `s` as UTF-8 and writes it to `w`, optionally flushing afterwards.
     fn io (w: mut core.Writer, s: string, flush: bool = false): void -> (core.writeTextTo(w, s, flush))
 )
 
+# Writes `s` to `stdout` without a trailing newline and flushes.
 export def print = fn io (s: string): void -> (
     STDOUT.write(s)
     STDOUT.flush()
 )
 
+# Writes `s` to `stderr` without a trailing newline and flushes.
 export def eprint = fn io (s: string): void -> (
     STDERR.write(s)
     STDERR.flush()
 )
 
+# Writes `s` followed by a newline to `stderr` and flushes.
 export def eprintln = fn io (s: string = ""): void -> (
     STDERR.write(s + "\n")
     STDERR.flush()
 )
 
+# Reads one `\n`- or `\r\n`-terminated UTF-8 line from `stdin`, or returns `null` at EOF.
 export def readLine = fn io (): string? -> (
     def br = core.BufferedReader(stdin, 1)
     br.readLine()

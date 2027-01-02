@@ -1,16 +1,24 @@
-# Layer 2: WebAssembly/JS-only host interop helpers (BIP051-D12).
-# Compile-time gated out on JVM and wasm-bare.
+# WebAssembly/JS host interop helpers.
+#
+# Available only on the `wasm-js` target for inspecting JS globals and JSON-quoting strings via the host runtime.
 
 axiom wasm.babble_js.has_global: fn io (name: string!): int
 axiom wasm.babble_js.typeof_global: fn io (name: string!): string!
 axiom wasm.babble_js.json_quote: fn pure (s: string!): string!
 
+# Opaque wrapper around a serialized JavaScript value representation.
 export def JsValue = record (
-    raw: string
+    raw: string,  # Serialized JS representation.
 ) (
+    # Returns the raw serialized representation.
     def toString = fn (): string -> (this.raw)
 )
 
+# Returns `true` if `globalThis` defines a property named `name`.
 export def hasGlobal = fn io (name: string): bool -> (wasm.babble_js.has_global(name) != 0)
+
+# Returns the JavaScript `typeof` string for `globalThis[name]`.
 export def typeofGlobal = fn io (name: string): string -> (wasm.babble_js.typeof_global(name))
+
+# Returns `s` encoded as a double-quoted JSON string literal via the JS host.
 export def jsonQuote = fn (s: string): string -> (wasm.babble_js.json_quote(s))

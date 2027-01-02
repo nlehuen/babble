@@ -1,4 +1,6 @@
-# Layer 2: WebAssembly/JS overlay for std/sys (BIP051-D4, BIP051-D7, BIP051-D23).
+# Runtime metadata, linear-memory allocators, PRNGs, CLI arguments, and environment on `wasm-js`.
+#
+# Provides ambient `env`, `process`, `args`, `homeDir`, `cacheDir`, and `secureRandomBytes` backed by JS host imports.
 
 def core = import("./internal/sys_core.ba")
 def wasmLin = import("./internal/sys_linear.wasm.ba")
@@ -34,10 +36,12 @@ export def Random = core.Random
 export def Rng = core.Rng
 export def Lcg32 = core.Lcg32
 
+# Returns target, OS, CPU architecture, and available processor count reported by the JS host.
 export def runtimeInfo = fn io (): RuntimeInfo -> (
     RuntimeInfo("wasm-js", wasm.babble_sys.os_name(), wasm.babble_sys.arch_name(), wasm.babble_sys.cpu_count())
 )
 
+# Hint to collect unreachable reference cycles (no-op on WasmGC runtimes).
 export def collectCycles = fn (): void -> (null)
 
 def JsEnv = class () implements core.Env (
@@ -110,19 +114,31 @@ def loadArgs = fn io (): shared list of string -> (
     freeze(out)
 )
 
+# Ambient process environment variable capability.
 export def env: core.Env = JsEnv()
+
+# Ambient process control and subprocess execution capability.
 export def process: core.Process = JsProcess()
+
+# Command-line arguments passed to the current Babble program.
 export def args: list of string = loadArgs()
 
+# Returns the current user's home directory path, or `null` if unavailable.
 export def homeDir = fn io (): string? -> (
     wasm.babble_sys.home_dir()
 )
 
-export def cacheDir = fn io (appName: string): string? -> (
+# Returns the platform-appropriate cache directory for `appName`, or `null` if no base directory is known.
+export def cacheDir = fn io (
+    appName: string,  # Application subdirectory name.
+): string? -> (
     core.resolveCacheDir(appName, wasm.babble_sys.os_name(), homeDir(), env.get("XDG_CACHE_HOME"), env.get("LOCALAPPDATA"))
 )
 
-export def secureRandomBytes = fn io (n: int): mut unique array of byte -> (
+# Generates `n` cryptographically secure random bytes; throws `SysError` if `n < 0`.
+export def secureRandomBytes = fn io (
+    n: int,  # Number of random bytes to generate.
+): mut unique array of byte -> (
     if n < 0 then (throw core.SysError(core.SysErrorKind.INVALID_ARGUMENT, -1, "Negative byte count"))
     wasm.babble_sys.secure_random_bytes(n)
 )

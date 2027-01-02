@@ -1,87 +1,139 @@
-# Layer 1: Pure Portable Math Library (BIP051-D1, BIP051-D16).
-# Uses IEEE-754 exact intrinsics (single instruction on Wasm/JVM) + pure-Babble fdlibm 5.3.
-# Zero host imports; safe on JVM (-Dbabble.std.forcePortable=true), wasm-js, and wasm-bare.
+# Mathematical constants, elementary functions, rounding, interpolation, and bit intrinsics.
+#
+# Uses IEEE-754 hardware intrinsics and deterministic pure-Babble `fdlibm` kernels so results match across JVM and WebAssembly targets.
 
 def fexp = import("internal/fdlibm_exp.ba")
 def ftrig = import("internal/fdlibm_trig.ba")
 def ffma = import("internal/fma.ba")
 
-# Constants
-export def PI: double = 3.141592653589793
-export def TAU: double = 6.283185307179586
-export def HALF_PI: double = 1.5707963267948966
-export def E: double = 2.718281828459045
-export def SQRT2: double = 1.4142135623730951
-export def INFINITY: double = 1.0 / 0.0
-export def NEG_INFINITY: double = -1.0 / 0.0
-export def NAN: double = 0.0 / 0.0
-export def INT_MAX: int = 2147483647
-export def INT_MIN: int = -2147483648
-export def LONG_MAX: long = 9223372036854775807L
-export def LONG_MIN: long = -9223372036854775807L - 1L
-export def U32_MAX: long = 0xFFFF_FFFFL
-export def FLOAT_MAX: float = 3.4028235e38f
-export def DOUBLE_MAX: double = 1.7976931348623157e308
+# --- Constants ---
 
-# Elementary functions
+export def PI: double = 3.141592653589793               # Ratio of a circle's circumference to its diameter (`π`).
+export def TAU: double = 6.283185307179586              # Full turn in radians (`2π`).
+export def HALF_PI: double = 1.5707963267948966         # Quarter turn in radians (`π / 2`).
+export def E: double = 2.718281828459045                # Base of natural logarithms (`e`).
+export def SQRT2: double = 1.4142135623730951           # Principal square root of 2.
+export def INFINITY: double = 1.0 / 0.0                 # Positive IEEE-754 infinity (`+∞`).
+export def NEG_INFINITY: double = -1.0 / 0.0            # Negative IEEE-754 infinity (`-∞`).
+export def NAN: double = 0.0 / 0.0                      # Quiet IEEE-754 Not-a-Number value.
+export def INT_MAX: int = 2147483647                    # Maximum signed 32-bit integer (`2^31 - 1`).
+export def INT_MIN: int = -2147483648                   # Minimum signed 32-bit integer (`-2^31`).
+export def LONG_MAX: long = 9223372036854775807L        # Maximum signed 64-bit integer (`2^63 - 1`).
+export def LONG_MIN: long = -9223372036854775807L - 1L  # Minimum signed 64-bit integer (`-2^63`).
+export def U32_MAX: long = 0xFFFF_FFFFL                 # Maximum unsigned 32-bit integer (`2^32 - 1`).
+export def FLOAT_MAX: float = 3.4028235e38f             # Largest finite IEEE-754 single-precision float.
+export def DOUBLE_MAX: double = 1.7976931348623157e308  # Largest finite IEEE-754 double-precision float.
+
+# --- Elementary functions ---
+
+# Returns the principal square root of `x`, or `NaN` if `x < 0`.
 export def sqrt = overload (
     fn nothrow (x: float): float -> (float(java.lang.Math.sqrt(double(x)))),
     fn nothrow (x: double): double -> (java.lang.Math.sqrt(x))
 )
+
+# Returns the reciprocal square root `1 / sqrt(x)`.
 export def rsqrt = overload (
     fn nothrow (x: float): float -> (float(1.0 / java.lang.Math.sqrt(double(x)))),
     fn nothrow (x: double): double -> (1.0 / java.lang.Math.sqrt(x))
 )
+
+# Returns the real cube root of `x`, preserving sign for negative inputs.
 export def cbrt = fn nothrow (x: double): double -> (fexp.cbrt(x))
+
+# Returns the sine of angle `x` in radians.
 export def sin = overload (
     fn nothrow (x: float): float -> (float(ftrig.sin(double(x)))),
     fn nothrow (x: double): double -> (ftrig.sin(x))
 )
+
+# Returns the cosine of angle `x` in radians.
 export def cos = overload (
     fn nothrow (x: float): float -> (float(ftrig.cos(double(x)))),
     fn nothrow (x: double): double -> (ftrig.cos(x))
 )
+
+# Returns the tangent of angle `x` in radians.
 export def tan = fn nothrow (x: double): double -> (ftrig.tan(x))
+
+# Returns the arc sine of `x` in `[-π/2, π/2]`, or `NaN` if `|x| > 1`.
 export def asin = fn nothrow (x: double): double -> (ftrig.asin(x))
+
+# Returns the arc cosine of `x` in `[0, π]`, or `NaN` if `|x| > 1`.
 export def acos = fn nothrow (x: double): double -> (ftrig.acos(x))
+
+# Returns the arc tangent of `x` in `[-π/2, π/2]`.
 export def atan = fn nothrow (x: double): double -> (ftrig.atan(x))
-export def atan2 = fn nothrow (y: double, x: double): double -> (ftrig.atan2(y, x))
+
+# Returns the angle in `[-π, π]` from the positive x-axis to point `(x, y)`.
+export def atan2 = fn nothrow (
+    y: double,  # Vertical coordinate.
+    x: double,  # Horizontal coordinate.
+): double -> (ftrig.atan2(y, x))
+
+# Returns the hyperbolic sine of `x`.
 export def sinh = fn nothrow (x: double): double -> (fexp.sinh(x))
+
+# Returns the hyperbolic cosine of `x`.
 export def cosh = fn nothrow (x: double): double -> (fexp.cosh(x))
+
+# Returns the hyperbolic tangent of `x`.
 export def tanh = overload (
     fn nothrow (x: float): float -> (float(fexp.tanh(double(x)))),
     fn nothrow (x: double): double -> (fexp.tanh(x))
 )
+
+# Returns `e^x`.
 export def exp = overload (
     fn nothrow (x: float): float -> (float(fexp.exp(double(x)))),
     fn nothrow (x: double): double -> (fexp.exp(x))
 )
+
+# Returns `e^x - 1` accurately for `x` near zero.
 export def expm1 = overload (
     fn nothrow (x: float): float -> (float(fexp.expm1(double(x)))),
     fn nothrow (x: double): double -> (fexp.expm1(x))
 )
+
+# Returns the natural logarithm `ln(x)`, or `NaN` if `x < 0`.
 export def log = overload (
     fn nothrow (x: float): float -> (float(fexp.log(double(x)))),
     fn nothrow (x: double): double -> (fexp.log(x))
 )
+
+# Returns `ln(1 + x)` accurately for `x` near zero.
 export def log1p = overload (
     fn nothrow (x: float): float -> (float(fexp.log1p(double(x)))),
     fn nothrow (x: double): double -> (fexp.log1p(x))
 )
+
+# Returns the base-2 logarithm of `x`, or `NaN` if `x < 0`.
 export def log2 = fn nothrow (x: double): double -> (fexp.log2(x))
+
+# Returns the base-10 logarithm of `x`, or `NaN` if `x < 0`.
 export def log10 = fn nothrow (x: double): double -> (fexp.log10(x))
+
+# Returns `x` raised to the power `y` (`x^y`).
 export def pow = overload (
     fn nothrow (x: float, y: float): float -> (float(fexp.pow(double(x), double(y)))),
     fn nothrow (x: double, y: double): double -> (fexp.pow(x, y))
 )
-export def hypot = fn nothrow (x: double, y: double): double -> (fexp.hypot(x, y))
 
+# Returns `sqrt(x^2 + y^2)` without intermediate overflow or underflow.
+export def hypot = fn nothrow (
+    x: double,  # First leg length.
+    y: double,  # Second leg length.
+): double -> (fexp.hypot(x, y))
+
+# Returns the IEEE-754 fused multiply-add `(a * b) + c` with a single rounding.
 export def fma = overload (
     fn nothrow (a: float, b: float, c: float): float -> (ffma.fmaFloat(a, b, c)),
     fn nothrow (a: double, b: double, c: double): double -> (ffma.fmaDouble(a, b, c))
 )
 
-# Deterministic branchless Cody-Waite degree-6 minimax float exp matching CpuFloatKernels.fastExpFloat (BIP077-D6).
+# Computes a fast deterministic degree-6 minimax approximation of `e^x` for `float`.
+#
+# Clamps finite inputs to `[-104, 88.72284]` and preserves `+Infinity`.
 export def fastExp = fn axiom pure nothrow threadsafe (x: float): float -> (
     def xc = java.lang.Math.max(-104.0f, java.lang.Math.min(88.72284f, x))
     def t = xc * 1.442695f + 12582912.0f
@@ -98,7 +150,9 @@ export def fastExp = fn axiom pure nothrow threadsafe (x: float): float -> (
     if x == 1.0f / 0.0f then (1.0f / 0.0f) else (res)
 )
 
-# Rounding, ordering, and interpolation
+# --- Rounding, ordering, and interpolation ---
+
+# Returns the absolute value of `x` (wrapping `INT_MIN` and `LONG_MIN` unchanged in two's complement).
 export def abs = overload (
     fn nothrow idempotent (x: int): int -> (java.lang.Math.abs(x)),
     fn nothrow idempotent (x: long): long -> (java.lang.Math.abs(x)),
@@ -106,6 +160,7 @@ export def abs = overload (
     fn nothrow idempotent (x: double): double -> (java.lang.Math.abs(x))
 )
 
+# Returns the smaller of `a` and `b` (propagating `NaN` for floating-point inputs).
 export def min = overload (
     fn nothrow commutative associative (a: int, b: int): int -> (java.lang.Math.min(a, b)),
     fn nothrow commutative associative (a: long, b: long): long -> (java.lang.Math.min(a, b)),
@@ -113,6 +168,7 @@ export def min = overload (
     fn nothrow commutative associative (a: double, b: double): double -> (java.lang.Math.min(a, b))
 )
 
+# Returns the larger of `a` and `b` (propagating `NaN` for floating-point inputs).
 export def max = overload (
     fn nothrow commutative associative (a: int, b: int): int -> (java.lang.Math.max(a, b)),
     fn nothrow commutative associative (a: long, b: long): long -> (java.lang.Math.max(a, b)),
@@ -120,6 +176,7 @@ export def max = overload (
     fn nothrow commutative associative (a: double, b: double): double -> (java.lang.Math.max(a, b))
 )
 
+# Clamps `x` into the closed interval `[lo, hi]`.
 export def clamp = overload (
     fn nothrow (x: int, lo: int, hi: int): int -> (if x < lo then (lo) else if x > hi then (hi) else (x)),
     fn nothrow (x: long, lo: long, hi: long): long -> (if x < lo then (lo) else if x > hi then (hi) else (x)),
@@ -127,18 +184,24 @@ export def clamp = overload (
     fn nothrow (x: double, lo: double, hi: double): double -> (if x < lo then (lo) else if x > hi then (hi) else (x))
 )
 
+# Returns the largest integer value less than or equal to `x`.
 export def floor = fn nothrow idempotent (x: double): double -> (java.lang.Math.floor(x))
+
+# Returns the smallest integer value greater than or equal to `x`.
 export def ceil = fn nothrow idempotent (x: double): double -> (java.lang.Math.ceil(x))
 
+# Rounds `x` to the nearest integer, rounding ties toward `+Infinity`.
 export def round = overload (
     fn nothrow (x: float): int -> (java.lang.Math.round(x)),
     fn nothrow (x: double): long -> (java.lang.Math.round(x))
 )
 
+# Truncates `x` toward zero by discarding its fractional part.
 export def trunc = fn axiom pure nothrow threadsafe idempotent (x: double): double -> (
     if x < 0.0 then (java.lang.Math.ceil(x)) else (java.lang.Math.floor(x))
 )
 
+# Rounds `x` to the nearest integer value using IEEE-754 ties-to-even.
 export def rint = fn axiom pure nothrow threadsafe idempotent (x: double): double -> (
     if java.lang.Double.isNaN(x) or java.lang.Double.isInfinite(x) or x == 0.0 then (
         x
@@ -158,6 +221,7 @@ export def rint = fn axiom pure nothrow threadsafe idempotent (x: double): doubl
     )
 )
 
+# Returns the sign of `x` (`-1`, `0`, or `1`), preserving `NaN` and signed zero for floats.
 export def signum = overload (
     fn axiom pure nothrow threadsafe idempotent (x: int): int -> (
         if x > 0 then (1) else if x < 0 then (-1) else (0)
@@ -173,16 +237,19 @@ export def signum = overload (
     )
 )
 
+# Returns a value with the magnitude of `mag` and the sign bit of `sign`.
 export def copySign = overload (
     fn nothrow (mag: float, sign: float): float -> (java.lang.Math.copySign(mag, sign)),
     fn nothrow (mag: double, sign: double): double -> (java.lang.Math.copySign(mag, sign))
 )
 
+# Linearly interpolates between `a` (at `t = 0`) and `b` (at `t = 1`).
 export def lerp = overload (
     fn nothrow (a: float, b: float, t: float): float -> (a * (1.0f - t) + b * t),
     fn nothrow (a: double, b: double, t: double): double -> (a * (1.0 - t) + b * t)
 )
 
+# Bilinearly interpolates across four corner samples `(v00, v10, v01, v11)` using weights `tx` and `ty`.
 export def bilerp = overload (
     fn nothrow (v00: float, v10: float, v01: float, v11: float, tx: float, ty: float): float -> (
         lerp(lerp(v00, v10, tx), lerp(v01, v11, tx), ty)
@@ -192,21 +259,29 @@ export def bilerp = overload (
     )
 )
 
+# Clamps `x` into `[0, 1]`.
 export def saturate = overload (
     fn nothrow (x: float): float -> (clamp(x, 0.0f, 1.0f)),
     fn nothrow (x: double): double -> (clamp(x, 0.0, 1.0))
 )
 
+# Returns the fractional part `x - floor(x)` in `[0, 1)` for finite `x`.
 export def fract = overload (
     fn nothrow (x: float): float -> (x - float(floor(double(x)))),
     fn nothrow (x: double): double -> (x - floor(x))
 )
 
-export def smoothstep = fn nothrow (edge0: double, edge1: double, x: double): double -> (
+# Performs smooth Hermite interpolation between `0` and `1` as `x` moves from `edge0` to `edge1`.
+export def smoothstep = fn nothrow (
+    edge0: double,  # Lower edge of the transition interval.
+    edge1: double,  # Upper edge of the transition interval.
+    x: double,      # Input value to interpolate.
+): double -> (
     def t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
     t * t * (3.0 - 2.0 * t)
 )
 
+# Performs fifth-order Ken Perlin smooth interpolation between `0` and `1` from `edge0` to `edge1`.
 export def smootherstep = overload (
     fn nothrow (edge0: float, edge1: float, x: float): float -> (
         def t = saturate((x - edge0) / (edge1 - edge0))
@@ -218,11 +293,13 @@ export def smootherstep = overload (
     )
 )
 
+# Returns `true` if `|a - b| <= eps`.
 export def approxEqual = overload (
     fn nothrow (a: float, b: float, eps: float = 1.0e-6f): bool -> (abs(a - b) <= eps),
     fn nothrow (a: double, b: double, eps: double = 1.0e-9): bool -> (abs(a - b) <= eps)
 )
 
+# Wraps angle `a` (in radians) into `[-π, π)`.
 export def wrapAngle = fn nothrow (a: double): double -> (
     var r = a - floor((a + PI) / TAU) * TAU
     if r >= PI then (r = r - TAU)
@@ -230,6 +307,7 @@ export def wrapAngle = fn nothrow (a: double): double -> (
     r
 )
 
+# Wraps angle `a` (in radians) into `[0, 2π)`.
 export def wrapAnglePositive = fn nothrow (a: double): double -> (
     var r = a - floor(a / TAU) * TAU
     if r < 0.0 then (r = r + TAU)
@@ -237,24 +315,35 @@ export def wrapAnglePositive = fn nothrow (a: double): double -> (
     r
 )
 
-export def angleDiff = fn nothrow (a: double, b: double): double -> (
+# Returns the signed shortest angular difference from `a` to `b` in `[-π, π)`.
+export def angleDiff = fn nothrow (
+    a: double,  # Starting angle in radians.
+    b: double,  # Target angle in radians.
+): double -> (
     wrapAngle(b - a)
 )
 
+# Converts an angle from degrees to radians.
 export def toRadians = fn nothrow (deg: double): double -> (deg * (PI / 180.0))
+
+# Converts an angle from radians to degrees.
 export def toDegrees = fn nothrow (rad: double): double -> (rad * (180.0 / PI))
 
-# Integer division, alignment, and bit helpers
+# --- Integer division, alignment, and bit helpers ---
+
+# Returns the floored integer quotient `a // b`; throws if `b == 0`.
 export def floorDiv = overload (
     fn (a: int, b: int): int -> (a // b),
     fn (a: long, b: long): long -> (a // b)
 )
 
+# Returns the floored integer remainder `a % b`; throws if `b == 0`.
 export def floorMod = overload (
     fn (a: int, b: int): int -> (a % b),
     fn (a: long, b: long): long -> (a % b)
 )
 
+# Returns the ceiling quotient of `a` divided by `b`; throws if `b == 0`.
 export def ceilDiv = overload (
     fn (a: int, b: int): int -> (
         def q = a // b
@@ -268,6 +357,7 @@ export def ceilDiv = overload (
     )
 )
 
+# Rounds `value` up to the next multiple of `align`, or returns `value` unchanged when `align <= 1`.
 export def alignUp = overload (
     fn (value: int, align: int): int -> (
         if align <= 1 then (return value)
@@ -281,52 +371,63 @@ export def alignUp = overload (
     )
 )
 
-# Classification and bit intrinsics
+# --- Classification and bit intrinsics ---
+
+# Returns `true` if `x` is IEEE-754 `NaN`.
 export def isNaN = overload (
     fn nothrow (x: float): bool -> (java.lang.Float.isNaN(x)),
     fn nothrow (x: double): bool -> (java.lang.Double.isNaN(x))
 )
 
+# Returns `true` if `x` is `+Infinity` or `-Infinity`.
 export def isInfinite = overload (
     fn nothrow (x: float): bool -> (java.lang.Float.isInfinite(x)),
     fn nothrow (x: double): bool -> (java.lang.Double.isInfinite(x))
 )
 
+# Returns `true` if `x` is neither `NaN` nor infinite.
 export def isFinite = overload (
     fn nothrow (x: float): bool -> (java.lang.Float.isFinite(x)),
     fn nothrow (x: double): bool -> (java.lang.Double.isFinite(x))
 )
 
+# Returns the number of leading zero bits in the two's-complement representation of `x`.
 export def leadingZeros = overload (
     fn nothrow (x: int): int -> (java.lang.Integer.numberOfLeadingZeros(x)),
     fn nothrow (x: long): int -> (java.lang.Long.numberOfLeadingZeros(x))
 )
 
+# Returns the number of trailing zero bits in the two's-complement representation of `x`.
 export def trailingZeros = overload (
     fn nothrow (x: int): int -> (java.lang.Integer.numberOfTrailingZeros(x)),
     fn nothrow (x: long): int -> (java.lang.Long.numberOfTrailingZeros(x))
 )
 
+# Returns the number of one-bits (population count) in `x`.
 export def bitCount = overload (
     fn nothrow (x: int): int -> (java.lang.Integer.bitCount(x)),
     fn nothrow (x: long): int -> (java.lang.Long.bitCount(x))
 )
 
+# Returns the 0-based index of the highest set bit in `x`, or `-1` if `x <= 0`.
 export def highestBit = overload (
     fn nothrow (x: int): int -> (if x <= 0 then (-1) else (31 - leadingZeros(x))),
     fn nothrow (x: long): int -> (if x <= 0L then (-1) else (63 - leadingZeros(x)))
 )
 
+# Returns the minimum number of unsigned bits needed to represent `x` (`0` when `x == 0`).
 export def bitLength = overload (
     fn nothrow (x: int): int -> (if x == 0 then (0) else (32 - leadingZeros(x))),
     fn nothrow (x: long): int -> (if x == 0L then (0) else (64 - leadingZeros(x)))
 )
 
+# Returns `true` if `x` is strictly positive and a power of two.
 export def isPowerOfTwo = overload (
     fn nothrow (x: int): bool -> (x > 0 and (x & (x - 1)) == 0),
     fn nothrow (x: long): bool -> (x > 0L and (x & (x - 1L)) == 0L)
 )
 
+# Returns the smallest power of two greater than or equal to `x` (`1` for `x <= 1`); throws on overflow.
 export def nextPowerOfTwo = overload (
     fn (x: int): int -> (
         if x <= 1 then (1) else if x > (1 << 30) then (throw exception("nextPowerOfTwo overflow: " + x)) else (1 << (32 - leadingZeros(x - 1)))
@@ -336,6 +437,7 @@ export def nextPowerOfTwo = overload (
     )
 )
 
+# Compares `a` and `b` as unsigned integers, returning `-1`, `0`, or `1`.
 export def compareUnsigned = overload (
     fn nothrow (a: int, b: int): int -> (
         def ua = a ^ INT_MIN
@@ -349,19 +451,32 @@ export def compareUnsigned = overload (
     )
 )
 
+# Rotates the bits of `x` left by `distance` positions.
 export def rotateLeft = overload (
     fn nothrow (x: int, distance: int): int -> (java.lang.Integer.rotateLeft(x, distance)),
     fn nothrow (x: long, distance: int): long -> (java.lang.Long.rotateLeft(x, distance))
 )
 
+# Rotates the bits of `x` right by `distance` positions.
 export def rotateRight = overload (
     fn nothrow (x: int, distance: int): int -> (java.lang.Integer.rotateRight(x, distance)),
     fn nothrow (x: long, distance: int): long -> (java.lang.Long.rotateRight(x, distance))
 )
 
+# Reinterprets `x` as its IEEE-754 32-bit pattern, canonicalizing all `NaN` payloads.
 export def floatToBits = fn nothrow (x: float): int -> (java.lang.Float.floatToIntBits(x))
+
+# Reinterprets `x` as its raw IEEE-754 32-bit pattern, preserving `NaN` payloads.
 export def floatToRawBits = fn nothrow (x: float): int -> (java.lang.Float.floatToRawIntBits(x))
+
+# Reinterprets a 32-bit IEEE-754 bit pattern as a `float`.
 export def bitsToFloat = fn nothrow (bits: int): float -> (java.lang.Float.intBitsToFloat(bits))
+
+# Reinterprets `x` as its IEEE-754 64-bit pattern, canonicalizing all `NaN` payloads.
 export def doubleToBits = fn nothrow (x: double): long -> (java.lang.Double.doubleToLongBits(x))
+
+# Reinterprets `x` as its raw IEEE-754 64-bit pattern, preserving `NaN` payloads.
 export def doubleToRawBits = fn nothrow (x: double): long -> (java.lang.Double.doubleToRawLongBits(x))
+
+# Reinterprets a 64-bit IEEE-754 bit pattern as a `double`.
 export def bitsToDouble = fn nothrow (bits: long): double -> (java.lang.Double.longBitsToDouble(bits))

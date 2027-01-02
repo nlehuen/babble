@@ -1,14 +1,17 @@
-# Layer 2: JVM-only foreign interop helpers (BIP051-D12).
-# Compile-time gated out on wasm-js and wasm-bare.
+# JVM-only foreign interop helpers for Java collections and class lookup.
+#
+# Available only on the JVM target.
 
 def ffi = import("std/ffi")
 
+# Copies all elements of `xs` into a fresh `java.util.ArrayList`.
 export def toJavaList of T = fn (xs: Iterable of shared T): mut unique java.util.ArrayList of T -> (
     def out = java.util.ArrayList of T ()
     for x in xs do (out.add(x))
     out
 )
 
+# Copies all entries of `m` into a fresh insertion-ordered `java.util.LinkedHashMap`.
 export def toJavaMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique java.util.LinkedHashMap of (K, V) -> (
     def out = java.util.LinkedHashMap of (K, V) ()
     for k in m.keySet() do (
@@ -18,6 +21,7 @@ export def toJavaMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique
     out
 )
 
+# Returns `true` if `binaryName` can be resolved via `Class.forName`.
 export def classExists = fn io (binaryName: string): bool -> (
     try (
         java.lang.Class.forName(binaryName)
@@ -27,6 +31,7 @@ export def classExists = fn io (binaryName: string): bool -> (
     )
 )
 
+# Resolves `binaryName` via `Class.forName` and returns its canonical JVM name, throwing `FfiErrorKind.SYMBOL_NOT_FOUND` if missing.
 export def requireClassName = fn io (binaryName: string): string -> (
     try (
         def cls = java.lang.Class.forName(binaryName)
