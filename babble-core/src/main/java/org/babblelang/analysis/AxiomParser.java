@@ -525,7 +525,11 @@ final class AxiomParser {
             if (nothrow) {
                 effs.add(Effect.NOTHROW);
             }
-            if (threadsafe || (curated && !volatileEff && !mutReceiver && !anyParamMut)) {
+            if (threadsafe) {
+                effs.add(Effect.THREADSAFE);
+            }
+            EnumSet<Effect> declaredEffs = EnumSet.copyOf(effs);
+            if (!threadsafe && curated && !volatileEff && !mutReceiver && !anyParamMut) {
                 effs.add(Effect.THREADSAFE);
             }
             boolean isCtor = "new".equals(memberName);
@@ -534,7 +538,7 @@ final class AxiomParser {
             effectSet =
                     new EffectSet(
                             effs,
-                            effs,
+                            declaredEffs,
                             mutReceiver && !isCtor,
                             borrowThis,
                             sharedReceiver,

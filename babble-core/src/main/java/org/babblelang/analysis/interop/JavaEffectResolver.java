@@ -230,13 +230,17 @@ public final class JavaEffectResolver {
         }
         // Tier 8: Unconstrained default.
         int paramCount = exactMethod != null ? exactMethod.getParameterCount() : 0;
-        return new JavaCallProfile(
-                EffectSet.EMPTY,
-                false,
-                false,
-                new boolean[paramCount],
-                new boolean[paramCount],
-                false);
+        JavaCallProfile top =
+                new JavaCallProfile(
+                        EffectSet.EMPTY,
+                        false,
+                        false,
+                        new boolean[paramCount],
+                        new boolean[paramCount],
+                        false);
+        return bodyKnown && JavaCallbackAnalyzer.hasSamParam(exactMethod)
+                ? labelled(top, exactMethod, curatedAx, false, exactReceiver)
+                : top;
     }
 
     public JavaCallProfile resolveJavaConstructorProfile(Class<?> owner, Constructor<?> exactCtor) {
@@ -303,13 +307,19 @@ public final class JavaEffectResolver {
             }
         }
         // Tier 8: Unconstrained default.
-        return new JavaCallProfile(
-                EffectSet.EMPTY,
-                false,
-                false,
-                new boolean[paramCount],
-                new boolean[paramCount],
-                false);
+        JavaCallProfile top =
+                new JavaCallProfile(
+                        EffectSet.EMPTY,
+                        false,
+                        false,
+                        new boolean[paramCount],
+                        new boolean[paramCount],
+                        false);
+        return exactCtor != null
+                        && hostEffects.bytecodeEffectAnalysis()
+                        && JavaCallbackAnalyzer.hasSamParam(exactCtor)
+                ? labelled(top, exactCtor, curatedAx, false, true)
+                : top;
     }
 
     /** Labels what {@code profile} states about {@code exec}, on demand ({@code BIP054-D4}). */
@@ -319,11 +329,24 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom axiom,
             boolean returnNonNull,
             boolean exactReceiver) {
-        return profile.withFacts(
+        JavaCallProfile effective = profile;
+        if (exec != null
+                && hostEffects.bytecodeEffectAnalysis()
+                && (exactReceiver || JavaFactClassifier.isClosed(exec))
+                && JavaCallbackAnalyzer.hasSamParam(exec)) {
+            Set<Integer> duringCall =
+                    JavaCallbackAnalyzer.duringCallSamParams(
+                            exec, hostEffects.axiomRegistry(), hostEffects.classLoader());
+            if (!duringCall.isEmpty()) {
+                effective = profile.withInferredCallingParams(duringCall);
+            }
+        }
+        JavaCallProfile finalProfile = effective;
+        return finalProfile.withFacts(
                 new JavaFactTiers(() ->
                         JavaFactClassifier.classify(
                                 exec,
-                                profile,
+                                finalProfile,
                                 axiom,
                                 returnNonNull,
                                 exactReceiver,
@@ -357,17 +380,38 @@ public final class JavaEffectResolver {
         return resolveJavaMethodProfile(jm.owner(), jm.name(), exact);
     }
 
-    public boolean isJavaClassDeeplyImmutable(Class<?> cls) {
+    public boolean bytecodeEffectAnalysis() {
+        return hostEffects.bytecodeEffectAnalysis();
+    }
+
+    public ClassLoader classLoader() {
+        return hostEffects.classLoader();
+    }
+
+    public static boolean isJavaClassDeeplyImmutable(
+            Class<?> cls, HostEffects hostEffects, AxiomData.AxiomTable localAxioms) {
         if (cls == null) {
             return false;
         }
-        AxiomData.AxiomTable axioms = localAxioms.get();
-        if (!axioms.isEmpty()
+        if (localAxioms != null
+                && !localAxioms.isEmpty()
                 && AxiomData.lookupClassFlag(
-                        cls, axioms::directClassAxiom, AxiomData.ClassAxiom::immutable)) {
+                        cls, localAxioms::directClassAxiom, AxiomData.ClassAxiom::immutable)) {
             return true;
         }
-        return hostEffects.axiomRegistry().isDeeplyImmutable(cls);
+        if (hostEffects.axiomRegistry().isDeeplyImmutable(cls)) {
+            return true;
+        }
+        return hostEffects.bytecodeEffectAnalysis()
+                && JavaImmutabilityAnalyzer.isImmutable(
+                        cls,
+                        hostEffects.axiomRegistry(),
+                        localAxioms != null ? localAxioms : AxiomData.AxiomTable.EMPTY,
+                        hostEffects.classLoader());
+    }
+
+    public boolean isJavaClassDeeplyImmutable(Class<?> cls) {
+        return isJavaClassDeeplyImmutable(cls, hostEffects, localAxioms.get());
     }
 
     public boolean isJavaClassSend(Class<?> cls) {
@@ -380,7 +424,7 @@ public final class JavaEffectResolver {
                         cls, axioms::directClassAxiom, AxiomData.ClassAxiom::send)) {
             return true;
         }
-        return hostEffects.axiomRegistry().isSend(cls);
+        return hostEffects.axiomRegistry().isSend(cls) || isJavaClassDeeplyImmutable(cls);
     }
 
     public boolean isJavaClassSync(Class<?> cls) {
@@ -393,7 +437,7 @@ public final class JavaEffectResolver {
                         cls, axioms::directClassAxiom, AxiomData.ClassAxiom::sync)) {
             return true;
         }
-        return hostEffects.axiomRegistry().isSync(cls);
+        return hostEffects.axiomRegistry().isSync(cls) || isJavaClassDeeplyImmutable(cls);
     }
 
     public static boolean isJavaMethodMutForVariance(

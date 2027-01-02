@@ -104,7 +104,15 @@ public final class AxiomDumper {
     public static String dumpClass(Class<?> cls, AxiomRegistry axioms) {
         AxiomRegistry effective = axioms != null ? axioms : AxiomRegistry.standard();
         StringBuilder sb = new StringBuilder();
-        if (effective.isDeeplyImmutable(cls)) {
+        boolean verifiedImm = JavaImmutabilityAnalyzer.isVerifiedImmutable(cls, null);
+        boolean trustedImm =
+                !verifiedImm
+                        && (effective.isDeeplyImmutable(cls)
+                                || JavaImmutabilityAnalyzer.isImmutable(
+                                        cls, effective, AxiomData.AxiomTable.EMPTY, null));
+        if (verifiedImm) {
+            sb.append("# verified: immutable\n");
+        } else if (trustedImm) {
             sb.append("# trusted: immutable\n");
         }
         sb.append("axiom ").append(cls.getName().replace('$', '.'));
@@ -123,7 +131,7 @@ public final class AxiomDumper {
         if (effective.nullMarked(cls)) {
             sb.append(" notnull");
         }
-        if (effective.isDeeplyImmutable(cls)) {
+        if (verifiedImm || trustedImm) {
             sb.append(" immutable");
         }
         if (effective.isUnordered(cls)) {
@@ -282,6 +290,12 @@ public final class AxiomDumper {
             retNull = inferred.returnNonNull() ? Nullness.NON_NULL : Nullness.NULLABLE;
         }
 
+        if (JavaCallbackAnalyzer.hasSamParam(exec)) {
+            Set<Integer> duringCall = JavaCallbackAnalyzer.duringCallSamParams(exec, axioms, null);
+            if (!duringCall.isEmpty()) {
+                prof = prof.withInferredCallingParams(duringCall);
+            }
+        }
         sb.append("    ").append(comment).append("\n");
         appendTiers(sb, exec, prof, curated, retNull == Nullness.NON_NULL);
         sb.append("    def ").append(name).append(": fn");

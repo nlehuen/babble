@@ -193,12 +193,12 @@ public class BabbleJavaInteropTestCase extends BabbleTestBase {
         Assertions.assertEquals("demo", interpret(DEMO + "Demo().label"));
         // A static field that isn't final can be assigned too.
         Assertions.assertEquals(5, interpret(DEMO + "Demo.counter = 5; Demo.counter"));
-        // A function goes to a functional interface's field once converted.
+        // A threadsafe function goes to a functional interface's field once converted.
         Assertions.assertEquals(
                 1,
                 interpret(
                         DEMO
-                                + "def d = Demo(); var n = 0; d.action = java.lang.Runnable(fn io () -> ( n = n + 1 )); d.runAction(); n"));
+                                + "def d = Demo(); def n = java.util.concurrent.atomic.AtomicInteger(0); d.action = java.lang.Runnable(fn io threadsafe () -> ( n.incrementAndGet(); () )); d.runAction(); n.get()"));
     }
 
     @Test

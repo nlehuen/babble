@@ -49,7 +49,9 @@ public final class JavaFactClassifier {
                         : proved(
                                 exec,
                                 profile,
-                                BytecodeEffectAnalyzer.analyze(exec, AxiomRegistry.EMPTY, loader));
+                                stated,
+                                BytecodeEffectAnalyzer.analyze(exec, AxiomRegistry.EMPTY, loader),
+                                loader);
         Map<JavaFact, Tier> out = new EnumMap<>(JavaFact.class);
         for (JavaFact fact : stated) {
             out.put(fact, proved.contains(fact) ? Tier.VERIFIED : Tier.TRUSTED);
@@ -117,7 +119,7 @@ public final class JavaFactClassifier {
                 out.add(JavaFact.RESULT_NON_NULL);
             }
         }
-        if (!profile.callingParams().isEmpty()) {
+        if (!profile.callingParams().isEmpty() || !profile.inferredCallingParams().isEmpty()) {
             out.add(JavaFact.CALLBACKS_DURING_CALL);
         }
         if (axiom != null) {
@@ -137,12 +139,40 @@ public final class JavaFactClassifier {
 
     /** What {@code proof} establishes about {@code exec}, for the slots {@code profile} narrows. */
     private static Set<JavaFact> proved(
-            Executable exec, JavaCallProfile profile, BytecodeEffectAnalyzer.Result proof) {
+            Executable exec,
+            JavaCallProfile profile,
+            Set<JavaFact> stated,
+            BytecodeEffectAnalyzer.Result proof,
+            ClassLoader loader) {
         Set<JavaFact> out = EnumSet.noneOf(JavaFact.class);
         if (proof.returnNonNull()) {
             out.add(JavaFact.RESULT_NON_NULL);
         }
+        Set<Integer> verifiedCalling =
+                (stated.contains(JavaFact.CALLBACKS_DURING_CALL)
+                                        || stated.contains(JavaFact.ARGUMENTS_NOT_KEPT))
+                                && JavaCallbackAnalyzer.hasSamParam(exec)
+                        ? JavaCallbackAnalyzer.duringCallSamParams(
+                                exec, AxiomRegistry.EMPTY, loader)
+                        : Set.of();
+        if (stated.contains(JavaFact.CALLBACKS_DURING_CALL)
+                && verifiedCalling.containsAll(profile.callingParams())
+                && verifiedCalling.containsAll(profile.inferredCallingParams())) {
+            out.add(JavaFact.CALLBACKS_DURING_CALL);
+        }
+        boolean[] references = referenceParams(exec, exec.getParameterCount());
         if (proof.effects().isUnconstrained()) {
+            if (stated.contains(JavaFact.ARGUMENTS_NOT_KEPT) && !verifiedCalling.isEmpty()) {
+                boolean notKept = true;
+                for (int i = 0; i < references.length; i++) {
+                    if (references[i] && profile.borrowParams()[i]) {
+                        notKept &= verifiedCalling.contains(i);
+                    }
+                }
+                if (notKept) {
+                    out.add(JavaFact.ARGUMENTS_NOT_KEPT);
+                }
+            }
             return out;
         }
         JavaCallProfile proven = proof.toProfile(exec);
@@ -164,11 +194,13 @@ public final class JavaFactClassifier {
         }
         boolean unchanged = true;
         boolean notKept = true;
-        boolean[] references = referenceParams(exec, exec.getParameterCount());
         for (int i = 0; i < references.length; i++) {
             if (references[i]) {
                 unchanged &= profile.mutParams()[i] || !proven.mutParams()[i];
-                notKept &= !profile.borrowParams()[i] || proven.borrowParams()[i];
+                notKept &=
+                        !profile.borrowParams()[i]
+                                || proven.borrowParams()[i]
+                                || verifiedCalling.contains(i);
             }
         }
         if (unchanged) {

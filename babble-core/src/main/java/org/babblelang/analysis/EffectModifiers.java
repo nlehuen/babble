@@ -596,6 +596,7 @@ final class EffectModifiers {
                 if (conflict) {
                     continue;
                 }
+                rejectIfDisproved(parsed.classAxiom(), ctx, sink);
                 for (AxiomData.MemberAxiom m : parsed.classAxiom().members()) {
                     rejectIfDisproved(m, ctx, sink);
                 }
@@ -633,6 +634,20 @@ final class EffectModifiers {
         }
         committedAxioms = committedBuilder.build();
         exportedAxioms = exportedBuilder.build();
+    }
+
+    /** Reports the facts of {@code axiom} that the bytecode disproves ({@code BIP054-D5}). */
+    private void rejectIfDisproved(
+            AxiomData.ClassAxiom axiom, AstNode at, AxiomParser.ErrorSink sink) {
+        if (pass.hostEffects.bytecodeEffectAnalysis()) {
+            for (String message :
+                    AxiomDisproof.checkClass(
+                            axiom,
+                            pass.hostEffects.axiomRegistry(),
+                            pass.hostEffects.classLoader())) {
+                sink.report(message, at);
+            }
+        }
     }
 
     /** Reports the facts of {@code axiom} that the bytecode disproves ({@code BIP054-D5}). */

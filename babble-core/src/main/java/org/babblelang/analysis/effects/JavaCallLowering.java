@@ -60,11 +60,22 @@ final class JavaCallLowering {
         return ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
     }
 
-    /**
-     * Whether calling {@code m} on {@code receiver} runs that very body: every object the receiver
-     * may be was constructed in this function, as an instance of a class that does not override
-     * {@code m} ({@code BIP054-D8}).
-     */
+    private static boolean runsExactly(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            Method m,
+            TypedExpr receiverExpr,
+            ValueRef receiver) {
+        Class<?> exact = exactJavaClassOf(ec, w, receiverExpr, receiver);
+        if (exact != null) {
+            return m.equals(
+                    JavaEffectResolver.lookupPublicMethod(
+                            exact, m.getName(), m.getParameterTypes()));
+        }
+        return runsExactly(ec, m, receiver);
+    }
+
+    /** Whether calling {@code m} on {@code receiver} runs that very body ({@code BIP054-D8}). */
     private static boolean runsExactly(EffectChecker ec, Method m, ValueRef receiver) {
         if (receiver == null || receiver.nodes().isEmpty()) {
             return false;
@@ -87,15 +98,19 @@ final class JavaCallLowering {
     /** Whether the call may run an override of the method it names, in a class unknown here. */
     private static boolean mayRunOverride(
             EffectChecker ec,
+            CoreEffectAnalyzer w,
             Class<?> owner,
             String methodName,
             Class<?>[] paramTypes,
+            TypedExpr receiverExpr,
             ValueRef receiver) {
         if (owner == null || paramTypes == null || "<init>".equals(methodName)) {
             return false;
         }
         Method m = JavaEffectResolver.lookupPublicMethod(owner, methodName, paramTypes);
-        return m != null && !JavaEffectResolver.isClosed(m) && !runsExactly(ec, m, receiver);
+        return m != null
+                && !JavaEffectResolver.isClosed(m)
+                && !runsExactly(ec, w, m, receiverExpr, receiver);
     }
 
     static EvalResult evalResolvedCollectionMethod(
@@ -115,7 +130,10 @@ final class JavaCallLowering {
             Type resType) {
         JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(
-                        m.getDeclaringClass(), m.getName(), m, runsExactly(ec, m, recvRef));
+                        m.getDeclaringClass(),
+                        m.getName(),
+                        m,
+                        runsExactly(ec, w, m, receiverExpr, recvRef));
         return applyJavaCall(
                 ec,
                 w,
@@ -210,6 +228,50 @@ final class JavaCallLowering {
         return null;
     }
 
+    static Class<?> exactJavaClassOf(
+            EffectChecker ec, CoreEffectAnalyzer w, TypedExpr expr, ValueRef ref) {
+        Class<?> byHeap = singleExactClassOf(ec, ref);
+        if (byHeap != null) {
+            return byHeap;
+        }
+        if (expr != null) {
+            TypedExpr u = CoreEffectAnalyzer.unwrapParens(expr);
+            Class<?> byExpr = ec.exactJavaReturnClasses.get(u.nodeId());
+            if (byExpr != null) {
+                return byExpr;
+            }
+            if (u instanceof TypedExpr.VarRef vr && vr.binding() != null && w != null) {
+                var bi = w.tree.bindingInfo(vr.binding());
+                if (bi != null && !bi.isReassigned()) {
+                    return ec.exactBindingJavaClasses.get(vr.binding());
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Class<?> singleExactClassOf(EffectChecker ec, ValueRef ref) {
+        if (ref == null || ref.nodes().isEmpty()) {
+            return null;
+        }
+        Class<?> common = null;
+        for (AliasHeapModel.NodeId node : ref.nodes()) {
+            Class<?> built =
+                    node instanceof AliasHeapModel.NodeId.AllocSite site
+                            ? ec.constructedJavaClasses.get(site.typedNodeId())
+                            : null;
+            if (built == null) {
+                return null;
+            }
+            if (common == null) {
+                common = built;
+            } else if (common != built) {
+                return null;
+            }
+        }
+        return common;
+    }
+
     static EvalResult evalResolvedMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -226,10 +288,34 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
+        boolean exactRecv = runsExactly(ec, w, rm, receiverExpr, recvRef);
         JavaCallProfile profile =
                 ec.javaResolver.resolveJavaMethodProfile(
-                        rm.getDeclaringClass(), rm.getName(), rm, runsExactly(ec, rm, recvRef));
+                        rm.getDeclaringClass(), rm.getName(), rm, exactRecv);
         TypedExpr instanceRecv = Modifier.isStatic(rm.getModifiers()) ? null : receiverExpr;
+        if (ec.javaResolver.bytecodeEffectAnalysis()
+                && !rm.getReturnType().isPrimitive()
+                && rm.getReturnType() != void.class
+                && !Modifier.isFinal(rm.getReturnType().getModifiers())
+                && (exactRecv || JavaEffectResolver.isClosed(rm))) {
+            Class<?> knownRecvClass =
+                    instanceRecv != null ? exactJavaClassOf(ec, w, instanceRecv, recvRef) : null;
+            Class<?>[] knownArgClasses = new Class<?>[argRefs.length];
+            for (int i = 0; i < argRefs.length; i++) {
+                knownArgClasses[i] = exactJavaClassOf(ec, w, argExprs[i], argRefs[i]);
+            }
+            Class<?> exactRet =
+                    org.babblelang.analysis.interop.JavaExactReturnAnalyzer.exactReturnClass(
+                            rm,
+                            exactRecv,
+                            knownRecvClass,
+                            knownArgClasses,
+                            ec.javaResolver.classLoader());
+            if (exactRet != null) {
+                ec.constructedJavaClasses.put(call.nodeId(), exactRet);
+                ec.exactJavaReturnClasses.put(call.nodeId(), exactRet);
+            }
+        }
         return applyJavaCall(
                 ec,
                 w,
@@ -268,14 +354,29 @@ final class JavaCallLowering {
             String[] argLabels,
             ValueRef[] argRefs,
             Type resType) {
-        JavaCallProfile profile =
-                ec.javaResolver.resolveJavaMethodProfile(jm.owner(), jm.name(), null);
-        Class<?>[] samTypes =
-                JavaSamLowering.findOverloadSamTypes(jm.owner(), jm.name(), argExprs.length);
+        Method uniqueMethod = findUniqueMethodByArity(jm.owner(), jm.name(), argExprs.length);
         boolean isClassRecv =
                 receiverExpr != null && receiverExpr.type() instanceof Type.JavaClassValue;
-        java.lang.reflect.Type genericRet = null;
-        if (jm.typeArgCapabilities() != null && !jm.typeArgCapabilities().isEmpty()) {
+        TypedExpr instanceRecv = isClassRecv ? null : receiverExpr;
+        boolean exactRecv =
+                uniqueMethod != null
+                        && (call instanceof TypedExpr.CallSuper
+                                || runsExactly(ec, w, uniqueMethod, instanceRecv, recvRef));
+        JavaCallProfile profile =
+                ec.javaResolver.resolveJavaMethodProfile(
+                        jm.owner(), jm.name(), uniqueMethod, exactRecv);
+        Class<?>[] samTypes =
+                uniqueMethod != null
+                        ? uniqueMethod.getParameterTypes()
+                        : JavaSamLowering.findOverloadSamTypes(
+                                jm.owner(), jm.name(), argExprs.length);
+        java.lang.reflect.Type[] genericParams =
+                uniqueMethod != null ? uniqueMethod.getGenericParameterTypes() : samTypes;
+        java.lang.reflect.Type genericRet =
+                uniqueMethod != null ? uniqueMethod.getGenericReturnType() : null;
+        if (genericRet == null
+                && jm.typeArgCapabilities() != null
+                && !jm.typeArgCapabilities().isEmpty()) {
             for (Method m : org.babblelang.runtime.jvm.JavaTypes.methods(jm.owner(), jm.name())) {
                 if (m.getParameterCount() == argExprs.length
                         && m.getGenericReturnType() instanceof java.lang.reflect.TypeVariable<?>) {
@@ -295,17 +396,41 @@ final class JavaCallLowering {
                 jm.owner(),
                 jm.name(),
                 samTypes,
-                samTypes,
+                genericParams,
                 genericRet,
+                uniqueMethod != null && uniqueMethod.isVarArgs(),
                 false,
-                false,
-                isClassRecv ? null : receiverExpr,
+                instanceRecv,
                 recvRef,
                 calleeRef,
                 argExprs,
                 argLabels,
                 argRefs,
                 resType);
+    }
+
+    private static Method findUniqueMethodByArity(Class<?> owner, String name, int arity) {
+        Method found = null;
+        for (Method m : owner.getMethods()) {
+            if (!m.isBridge() && m.getName().equals(name) && m.getParameterCount() == arity) {
+                if (found != null) {
+                    return null;
+                }
+                found = m;
+            }
+        }
+        if (found != null) {
+            return found;
+        }
+        for (Method m : owner.getDeclaredMethods()) {
+            if (!m.isBridge() && m.getName().equals(name) && m.getParameterCount() == arity) {
+                if (found != null) {
+                    return null;
+                }
+                found = m;
+            }
+        }
+        return found;
     }
 
     static EvalResult evalResolvedConstructor(
@@ -440,6 +565,11 @@ final class JavaCallLowering {
                 w.flow.heap =
                         w.flow.heap.writeField(fresh, "$sam", argRefs[0], false, false, Set.of());
             }
+            ec.adaptedSamSources.put(
+                    call.nodeId(),
+                    new EffectChecker.AdaptedSamSource(
+                            Type.withoutNull(w.effectiveType(argExprs[0])),
+                            JavaSamLowering.resolveBoundCallableId(w, argExprs[0])));
             return EvalResult.of(
                     fresh, samArgBorrowed ? Capability.MUT_BORROWED : Capability.MUT_UNIQUE);
         }
@@ -561,7 +691,13 @@ final class JavaCallLowering {
                         && (ec.javaResolver.throwsJavaError(owner, methodName, javaParamTypes)
                                 || (profile.effects().isUnconstrained()
                                         && mayRunOverride(
-                                                ec, owner, methodName, javaParamTypes, recvRef)));
+                                                ec,
+                                                w,
+                                                owner,
+                                                methodName,
+                                                javaParamTypes,
+                                                receiverExpr,
+                                                recvRef)));
 
         boolean borrowRecv = profile.borrowReceiver() || profile.effects().isPure();
         boolean recvCanEscape =
@@ -642,6 +778,13 @@ final class JavaCallLowering {
                                 ? CallContract.CallbackInvocation.SYNCHRONOUS_AND_RETAINED
                                 : CallContract.CallbackInvocation.SYNCHRONOUS;
                 boolean curatedCalling = profile.callingParams().contains(pIdx);
+                boolean inferredCalling = profile.inferredCallingParams().contains(pIdx);
+                boolean explicitThreadsafeCalling =
+                        profile.effects().hasExplicitAnnotations()
+                                && profile.effects().declared().contains(Effect.THREADSAFE)
+                                && curatedCalling;
+                boolean exemptFromThreadsafe =
+                        (pm.borrow() || profile.isDuringCall(pIdx)) && !explicitThreadsafeCalling;
                 Method samMethod = JavaTypes.functionalMethod(samClass);
                 int samArity = samMethod != null ? samMethod.getParameterCount() : 0;
                 CallContract.CallbackArgFlow argFlow = null;
@@ -661,7 +804,7 @@ final class JavaCallLowering {
                 } else {
                     if (receiverExpr != null && recvMode.mut() && returnsNonPrim) {
                         sink = CallContract.CallbackReturnSink.STORED_INTO_RECEIVER;
-                    } else if (!pm.borrow()) {
+                    } else if (!pm.borrow() || (inferredCalling && returnsNonPrim)) {
                         sink = CallContract.CallbackReturnSink.ESCAPED;
                     }
                     if (anyCandidateHasMutParam(candidates)) {
@@ -671,6 +814,18 @@ final class JavaCallLowering {
                             effects = CallContract.joinEffects(effects, EffectSet.IO_DECLARED);
                         }
                     }
+                }
+                if (!exemptFromThreadsafe) {
+                    JavaSamLowering.checkJavaCallbackThreadsafety(
+                            ec,
+                            w,
+                            owner,
+                            methodName,
+                            samClass,
+                            argType,
+                            w.capOf(argExprs[i]),
+                            argRefs[i],
+                            argExprs[i]);
                 }
                 if (sink == CallContract.CallbackReturnSink.STORED_INTO_RECEIVER
                         && recvType != null
@@ -905,6 +1060,7 @@ final class JavaCallLowering {
                         w,
                         profile,
                         methodName,
+                        javaParamTypes,
                         genericParamTypes,
                         effectiveParamModes,
                         genericReturnType,
@@ -995,6 +1151,7 @@ final class JavaCallLowering {
             CoreEffectAnalyzer w,
             JavaCallProfile profile,
             String methodName,
+            Class<?>[] javaParamTypes,
             java.lang.reflect.Type[] genericParamTypes,
             CallContract.SlotMode[] effectiveParamModes,
             java.lang.reflect.Type genericReturnType,
@@ -1037,7 +1194,14 @@ final class JavaCallLowering {
             }
         }
         Capability passThrough =
-                constPassThroughCap(w, genericParamTypes, genericReturnType, hasReceiver, argExprs);
+                constPassThroughCap(
+                        ec,
+                        w,
+                        javaParamTypes,
+                        genericParamTypes,
+                        genericReturnType,
+                        hasReceiver,
+                        argExprs);
         if (passThrough != null) {
             return passThrough;
         }
@@ -1110,13 +1274,14 @@ final class JavaCallLowering {
      * such argument is const.
      */
     private static Capability constPassThroughCap(
+            EffectChecker ec,
             CoreEffectAnalyzer w,
+            Class<?>[] javaParamTypes,
             java.lang.reflect.Type[] genericParamTypes,
             java.lang.reflect.Type genericReturnType,
             boolean hasReceiver,
             TypedExpr[] argExprs) {
-        if (hasReceiver
-                || !(genericReturnType instanceof java.lang.reflect.TypeVariable<?>)
+        if (!(genericReturnType instanceof java.lang.reflect.TypeVariable<?>)
                 || genericParamTypes == null
                 || argExprs == null) {
             return null;
@@ -1124,15 +1289,47 @@ final class JavaCallLowering {
         Capability out = null;
         int n = Math.min(argExprs.length, genericParamTypes.length);
         for (int i = 0; i < n; i++) {
-            if (!genericReturnType.equals(genericParamTypes[i])) {
-                continue;
+            if (!hasReceiver && genericReturnType.equals(genericParamTypes[i])) {
+                Capability ac = w.capOf(argExprs[i]);
+                if (!ac.isMut()) {
+                    out =
+                            ac.isBorrowed() || out == Capability.CONST_BORROWED
+                                    ? Capability.CONST_BORROWED
+                                    : Capability.CONST_SHARED;
+                }
             }
-            Capability ac = w.capOf(argExprs[i]);
-            if (!ac.isMut()) {
-                out =
-                        ac.isBorrowed() || out == Capability.CONST_BORROWED
-                                ? Capability.CONST_BORROWED
-                                : Capability.CONST_SHARED;
+            if (javaParamTypes != null
+                    && i < javaParamTypes.length
+                    && javaParamTypes[i] != null
+                    && JavaTypes.isFunctionalInterface(javaParamTypes[i])) {
+                Method sam = JavaTypes.functionalMethod(javaParamTypes[i]);
+                java.lang.reflect.Type samRet =
+                        sam != null
+                                ? JavaSamLowering.resolveSamReturnTypeInParam(
+                                        sam, genericParamTypes[i])
+                                : null;
+                if (genericReturnType.equals(samRet)) {
+                    for (Type m : Type.membersOf(Type.withoutNull(w.effectiveType(argExprs[i])))) {
+                        if (m instanceof FunctionType fn
+                                && !ec.javaResolver.isDeeplyImmutable(fn.result())) {
+                            int cid = ec.callableIdOf(fn);
+                            org.babblelang.analysis.model.CallableSummary sum =
+                                    cid > 0 ? ec.summaries.get(cid) : null;
+                            org.babblelang.analysis.typed.TypedCallable tc =
+                                    cid > 0 ? w.tree.callable(cid) : null;
+                            Capability cbRet =
+                                    (tc != null && tc.declaredReturnType() == null && sum != null)
+                                            ? sum.returnCapability()
+                                            : fn.returnCapability();
+                            if (cbRet != null && !cbRet.isMut()) {
+                                out =
+                                        cbRet.isBorrowed() || out == Capability.CONST_BORROWED
+                                                ? Capability.CONST_BORROWED
+                                                : Capability.CONST_SHARED;
+                            }
+                        }
+                    }
+                }
             }
         }
         return out;

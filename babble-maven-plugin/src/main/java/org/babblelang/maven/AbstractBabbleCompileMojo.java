@@ -235,7 +235,8 @@ abstract class AbstractBabbleCompileMojo extends AbstractBabbleMojo {
                         "Main script '" + mainKey + "' was not compiled under " + sourceDir);
             }
         }
-        ProgramIndex index = new ProgramIndex(resolvedMain, null, entries, null);
+        ProgramIndex index =
+                new ProgramIndex(resolvedMain, null, entries, null, Runtime.version().feature());
         Path indexPath = outputDir.resolve(ProgramIndex.RESOURCE);
         Files.createDirectories(indexPath.getParent());
         try (Writer writer = Files.newBufferedWriter(indexPath, StandardCharsets.UTF_8)) {

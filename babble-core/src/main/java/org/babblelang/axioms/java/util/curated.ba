@@ -218,9 +218,9 @@ axiom java.util.Locale: class immutable (
 # QUESTIONABLE: enforced on Babble classes (and overridden for WeakHashMap, IdentityHashMap), but assumes every other Java Map implementation obeys core map effects (note access-order LinkedHashMap.get mutates order and TreeMap subMap.size invokes the comparator)
 axiom java.util.Map of (K, V): class notnull send (
     def clear: fn mut shallow (): void
-    def compute: fn ... (key: K, remappingFunction: java.util.function.BiFunction! of (K, V?, V?)): V?
-    def computeIfAbsent: fn ... (key: K, mappingFunction: java.util.function.Function! of (K, V)): V?
-    def computeIfPresent: fn ... (key: K, remappingFunction: java.util.function.BiFunction! of (K, V, V?)): V?
+    def compute: fn mut shallow storesCallback calling remappingFunction (key: shared K, remappingFunction: java.util.function.BiFunction! of (K, V?, V?)): V?
+    def computeIfAbsent: fn mut shallow storesCallback calling mappingFunction (key: shared K, mappingFunction: java.util.function.Function! of (K, V)): V?
+    def computeIfPresent: fn mut shallow storesCallback calling remappingFunction (key: K, remappingFunction: java.util.function.BiFunction! of (K, V, V?)): V?
     def containsKey: fn (key: any?): bool
     def containsValue: fn (value: any?): bool
     def entrySet: fn nothrow view (): java.util.Set! of (mut java.util.Map.Entry! of (K, V))
@@ -231,7 +231,7 @@ axiom java.util.Map of (K, V): class notnull send (
     def hashCode: fn (): int
     def isEmpty: fn (): bool
     def keySet: fn nothrow view (): java.util.Set! of K
-    def merge: fn ... (key: K, value: V, remappingFunction: java.util.function.BiFunction! of (V, V, V?)): V?
+    def merge: fn mut shallow storesCallback calling remappingFunction (key: shared K, value: shared V, remappingFunction: java.util.function.BiFunction! of (V, V, V?)): V?
     def put: fn mut shallow (key: shared K, value: shared V): V?
     def putAll: fn mut shallow (m: shared java.util.Map! of (K, V)): void
     def putIfAbsent: fn mut shallow (key: shared K, value: shared V): V?

@@ -1328,6 +1328,11 @@ final class CallTargetResolver {
                         : (ctorFresh
                                 ? w.flow.allocate(call.nodeId(), Ownership.UNIQUE, null)
                                 : ValueRef.EXTERNAL);
+        if (resType instanceof InstanceType inst
+                && !ctorRef.isEmpty()
+                && !ctorRef.equals(ValueRef.EXTERNAL)) {
+            ec.constructedBabbleInstances.put(call.nodeId(), inst);
+        }
         if (!ctorRef.isEmpty()
                 && !ctorRef.equals(ValueRef.EXTERNAL)
                 && !node.allOpenCollectionSpecs().isEmpty()) {

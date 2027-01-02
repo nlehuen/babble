@@ -66,8 +66,11 @@ public class AxiomsTestCase {
 
             // 3. No axiom states what the bytecode disproves (BIP054-D5):
             List<String> disproved = new ArrayList<>();
-            for (List<AxiomData.MemberAxiom> members :
-                    std.registry().loadPackage(pkg).membersByOwner().values()) {
+            AxiomData.AxiomTable pkgTable = std.registry().loadPackage(pkg);
+            for (AxiomData.ClassAxiom c : pkgTable.classAxioms().values()) {
+                disproved.addAll(AxiomDisproof.checkClass(c, std.registry(), null));
+            }
+            for (List<AxiomData.MemberAxiom> members : pkgTable.membersByOwner().values()) {
                 for (AxiomData.MemberAxiom m : members) {
                     disproved.addAll(AxiomDisproof.check(m, std.registry(), null));
                 }

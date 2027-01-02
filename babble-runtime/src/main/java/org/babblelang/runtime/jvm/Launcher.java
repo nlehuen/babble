@@ -90,6 +90,7 @@ public final class Launcher {
         String main = null;
         String root = null;
         String implicitsClass = null;
+        int jdkFeature = 0;
         Path location = null;
         Map<String, ProgramIndex.Entry> merged = new java.util.LinkedHashMap<>();
         while (resources.hasMoreElements()) {
@@ -110,11 +111,14 @@ public final class Launcher {
             if (implicitsClass == null && part.implicitsClass() != null) {
                 implicitsClass = part.implicitsClass();
             }
+            if (jdkFeature == 0 && part.jdkFeature() > 0) {
+                jdkFeature = part.jdkFeature();
+            }
             for (Map.Entry<String, ProgramIndex.Entry> e : part.modules().entrySet()) {
                 merged.putIfAbsent(e.getKey(), e.getValue());
             }
         }
-        ProgramIndex combined = new ProgramIndex(main, root, merged, implicitsClass);
+        ProgramIndex combined = new ProgramIndex(main, root, merged, implicitsClass, jdkFeature);
         return new Launcher(
                 combined,
                 location,
@@ -228,6 +232,17 @@ public final class Launcher {
         return Path.of("").toAbsolutePath();
     }
 
+    /** Warns when the running JDK major version differs from the jar's compile-time JDK. */
+    void warnOnJdkMismatch(int runningJdkFeature) {
+        if (index.jdkFeature() > 0 && index.jdkFeature() != runningJdkFeature) {
+            this.errOut.println(
+                    "Warning: jar was compiled with JDK "
+                            + index.jdkFeature()
+                            + ", running on JDK "
+                            + runningJdkFeature);
+        }
+    }
+
     int run(PrintWriter err) {
         this.errOut =
                 err != null
@@ -247,6 +262,7 @@ public final class Launcher {
                             + index.main());
             return FAILED;
         }
+        warnOnJdkMismatch(Runtime.version().feature());
         try {
             Namespace root = newRoot();
             runModule(loadClass(main), new ScriptRuntime(root, out, modules), root);

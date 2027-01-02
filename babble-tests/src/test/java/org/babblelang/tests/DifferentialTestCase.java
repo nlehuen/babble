@@ -498,7 +498,7 @@ public class DifferentialTestCase {
                         + "def idOpt of (T: RS?) = fn (r: mut shared T): mut shared T -> ( r ); def nn: mut shared RS = idOpt(fn () -> ())\n"
                         + "def fnOrRs: shared ((fn io ()) | RS) = fn io () -> (); def optFn: shared (fn io ())? = fn io () -> (); def optNull: shared (fn io ())? = null\n"
                         + "def takeTwoRet of (T: RS) = fn (a: shared T, b: shared T): shared RS -> ( b ); def r: shared RS = takeTwoRet(MyRunSer(), fn () -> ())\n"
-                        + "def xs: mut shared list of RS = list.of(r); def d = Demo(); d.action = r; d.runAction()\n"
+                        + "def xs: mut shared list of RS = list.of(r); def d = Demo(); d.action = nn; d.runAction()\n"
                         + "def uMix: shared (MyRunSer | (fn ())) = fn () -> (); def idT of T = fn (x: T): T -> ( x ); def bu: (fn ()) | int = fn () -> (); def br: (fn ()) | int = idT(bu)\n"
                         + "def OpOverloaded = class () ( def plus = overload ( fn of (T: RS) (x: T): bool -> ( Demo.isSerializableRunnable(x) ), fn (x: int): int -> ( x + 1 ) ) )\n"
                         + "def ovGen = overload ( fn of (T: RS) (k: int, xs: shared T...): int -> ( 0 ), fn of (T: RS) (k: string, xs: shared T...): int -> ( var c = 0; for x in xs do ( assert(x is java.lang.Runnable and x is java.io.Serializable); c += 1 ); c ) )\n"

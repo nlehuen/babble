@@ -89,24 +89,84 @@ public final class AxiomDisproof {
     }
 
     /** The identity of a value, when every path gives it the same one. */
-    private record Value(Kind kind, int slot, int size) {
+    private record Value(
+            Kind kind, int slot, int size, List<Integer> capturedSlots, String capturedAt) {
         enum Kind {
             PASSED,
             NULL,
+            CAPTURES,
             OTHER
         }
 
-        static final Value OTHER = new Value(Kind.OTHER, 0, 1);
-        static final Value WIDE = new Value(Kind.OTHER, 0, 2);
-        static final Value NULL = new Value(Kind.NULL, 0, 1);
+        static final Value OTHER = new Value(Kind.OTHER, 0, 1, List.of(), null);
+        static final Value WIDE = new Value(Kind.OTHER, 0, 2, List.of(), null);
+        static final Value NULL = new Value(Kind.NULL, 0, 1, List.of(), null);
 
         static Value passed(int slot) {
-            return new Value(Kind.PASSED, slot, 1);
+            return new Value(Kind.PASSED, slot, 1, List.of(), null);
+        }
+
+        static Value captures(List<Integer> slots, String at) {
+            return new Value(Kind.CAPTURES, 0, 1, slots, at);
         }
 
         static Value of(ClassDesc type) {
             return JvmDescriptors.slotSize(type) == 2 ? WIDE : OTHER;
         }
+    }
+
+    /**
+     * Every fact of {@code axiom} that the bytecode of its class disproves, one message each, or an
+     * empty list ({@code BIP054-D5}).
+     */
+    public static List<String> checkClass(
+            AxiomData.ClassAxiom axiom, AxiomRegistry axioms, ClassLoader loader) {
+        if (axiom == null || !axiom.immutable()) {
+            return List.of();
+        }
+        Class<?> owner = axiom.targetClass();
+        if (owner == null || owner.isInterface()) {
+            return List.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (java.lang.reflect.Field f : owner.getFields()) {
+            int mods = f.getModifiers();
+            if (!Modifier.isStatic(mods) && !Modifier.isFinal(mods)) {
+                out.add(
+                        "axiom "
+                                + owner.getName()
+                                + " is disproved by the bytecode: declared immutable, but field "
+                                + f.getName()
+                                + " is not final");
+            }
+        }
+        boolean instantiable =
+                !Modifier.isAbstract(owner.getModifiers()) && owner.getConstructors().length > 0;
+        if (instantiable) {
+            AxiomDisproof disproof = new AxiomDisproof(axioms, loader);
+            for (Method m : owner.getMethods()) {
+                if (m.isBridge() || Modifier.isStatic(m.getModifiers())) {
+                    continue;
+                }
+                Certain certain =
+                        disproof.summaryOf(
+                                JvmDescriptors.internalName(m.getDeclaringClass()),
+                                m.getName(),
+                                JvmDescriptors.methodDescriptor(m),
+                                0);
+                String at = certain.writes().get(RECEIVER);
+                if (at != null) {
+                    out.add(
+                            "axiom "
+                                    + owner.getName()
+                                    + " is disproved by the bytecode: declared immutable, but "
+                                    + m.getName()
+                                    + " always runs "
+                                    + at);
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -164,6 +224,15 @@ public final class AxiomDisproof {
         if (axiom.effects().isNothrow() && certain.alwaysThrows() != null) {
             out.add(label + "nothrow, but it always throws (" + certain.alwaysThrows() + ")");
         }
+        for (int slot : axiom.callingParams()) {
+            String at = certain.kept().get(slot);
+            if (at != null) {
+                out.add(label + "calling " + name(slot) + ", but it always runs " + at);
+            } else if (certain.returned().kind() == Value.Kind.PASSED
+                    && certain.returned().slot() == slot) {
+                out.add(label + "calling " + name(slot) + ", but every path returns " + name(slot));
+            }
+        }
         if (!axiom.effects().isHermetic()) {
             return;
         }
@@ -202,7 +271,8 @@ public final class AxiomDisproof {
     private boolean isImmutable(Class<?> type) {
         return type == String.class
                 || MethodType.methodType(type).unwrap().returnType().isPrimitive()
-                || axioms.isDeeplyImmutable(type);
+                || axioms.isDeeplyImmutable(type)
+                || JavaImmutabilityAnalyzer.isVerifiedImmutable(type, loader);
     }
 
     private static String name(int slot) {
@@ -377,6 +447,11 @@ public final class AxiomDisproof {
         if (isStatic) {
             writes.remove(RECEIVER);
         }
+        if (returned != null && returned.kind() == Value.Kind.CAPTURES) {
+            for (int s : returned.capturedSlots()) {
+                kept.putIfAbsent(s, returned.capturedAt());
+            }
+        }
         return new Certain(
                 null, staticWrite, writes, kept, returned == null ? Value.OTHER : returned);
     }
@@ -384,6 +459,10 @@ public final class AxiomDisproof {
     private static void keep(Value stored, String at, Map<Integer, String> kept) {
         if (stored.kind() == Value.Kind.PASSED) {
             kept.putIfAbsent(stored.slot(), at);
+        } else if (stored.kind() == Value.Kind.CAPTURES) {
+            for (int s : stored.capturedSlots()) {
+                kept.putIfAbsent(s, at);
+            }
         }
     }
 
@@ -660,9 +739,30 @@ public final class AxiomDisproof {
         @Override
         public Value naryOperation(Instruction insn, List<Value> values) {
             if (!(insn instanceof InvokeInstruction ii)) {
-                return insn instanceof InvokeDynamicInstruction indy
-                        ? newValue(indy.typeSymbol().returnType())
-                        : Value.OTHER;
+                if (insn instanceof InvokeDynamicInstruction indy) {
+                    ClassDesc rt = indy.typeSymbol().returnType();
+                    if (!ConstantDescs.CD_void.equals(rt)
+                            && "java/lang/invoke/LambdaMetafactory"
+                                    .equals(
+                                            JvmDescriptors.internalNameOf(
+                                                    indy.bootstrapMethod().owner()))) {
+                        Set<Integer> slots = new LinkedHashSet<>();
+                        for (Value v : values) {
+                            if (v.kind() == Value.Kind.PASSED) {
+                                slots.add(v.slot());
+                            } else if (v.kind() == Value.Kind.CAPTURES) {
+                                slots.addAll(v.capturedSlots());
+                            }
+                        }
+                        if (!slots.isEmpty()) {
+                            return Value.captures(
+                                    List.copyOf(slots),
+                                    "invokedynamic " + indy.name().stringValue());
+                        }
+                    }
+                    return newValue(rt);
+                }
+                return Value.OTHER;
             }
             Value declared = newValue(ii.typeSymbol().returnType());
             if (declared == null || ii.typeSymbol().returnType().isPrimitive()) {
@@ -674,6 +774,21 @@ public final class AxiomDisproof {
                 case OTHER -> declared;
                 case PASSED ->
                         values.get(returned.slot() + (ii.opcode() == Opcode.INVOKESTATIC ? 0 : 1));
+                case CAPTURES -> {
+                    int offset = ii.opcode() == Opcode.INVOKESTATIC ? 0 : 1;
+                    Set<Integer> slots = new LinkedHashSet<>();
+                    for (int s : returned.capturedSlots()) {
+                        Value arg = values.get(s + offset);
+                        if (arg.kind() == Value.Kind.PASSED) {
+                            slots.add(arg.slot());
+                        } else if (arg.kind() == Value.Kind.CAPTURES) {
+                            slots.addAll(arg.capturedSlots());
+                        }
+                    }
+                    yield slots.isEmpty()
+                            ? declared
+                            : Value.captures(List.copyOf(slots), returned.capturedAt());
+                }
             };
         }
 
@@ -685,6 +800,17 @@ public final class AxiomDisproof {
         public Value merge(Value v1, Value v2) {
             if (v1.equals(v2)) {
                 return v1;
+            }
+            if (v1.kind() == Value.Kind.CAPTURES && v2.kind() == Value.Kind.CAPTURES) {
+                List<Integer> common = new ArrayList<>();
+                for (int s : v1.capturedSlots()) {
+                    if (v2.capturedSlots().contains(s)) {
+                        common.add(s);
+                    }
+                }
+                if (!common.isEmpty()) {
+                    return Value.captures(List.copyOf(common), v1.capturedAt());
+                }
             }
             return v1.size() == 2 && v2.size() == 2 ? Value.WIDE : Value.OTHER;
         }

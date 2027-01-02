@@ -259,5 +259,22 @@ public class AotDirectoryAndClassLoaderTestCase {
                 () ->
                         ProgramIndex.read(
                                 new ByteArrayInputStream(bad.getBytes(StandardCharsets.UTF_8))));
+
+        ProgramIndex withJdk = new ProgramIndex(null, null, lib.modules(), null, 25);
+        StringWriter jw = new StringWriter();
+        withJdk.write(jw);
+        Assertions.assertTrue(jw.toString().contains("jdk\t25\n"), jw.toString());
+        ProgramIndex readJdk =
+                ProgramIndex.read(
+                        new ByteArrayInputStream(jw.toString().getBytes(StandardCharsets.UTF_8)));
+        Assertions.assertEquals(25, readJdk.jdkFeature());
+        for (String badJdk : new String[] {"jdk\t0\n", "jdk\t-1\n", "jdk\tabc\n"}) {
+            Assertions.assertThrows(
+                    IOException.class,
+                    () ->
+                            ProgramIndex.read(
+                                    new ByteArrayInputStream(
+                                            badJdk.getBytes(StandardCharsets.UTF_8))));
+        }
     }
 }

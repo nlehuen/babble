@@ -27,11 +27,20 @@ import java.util.Map;
  * from, when Babble is on the class path ({@link ModuleCompiler}).
  */
 public record ProgramIndex(
-        String main, String root, Map<String, Entry> modules, String implicitsClass) {
+        String main,
+        String root,
+        Map<String, Entry> modules,
+        String implicitsClass,
+        int jdkFeature) {
     public static final String RESOURCE = "babble/modules.index";
 
     public ProgramIndex(String main, String root, Map<String, Entry> modules) {
-        this(main, root, modules, null);
+        this(main, root, modules, null, 0);
+    }
+
+    public ProgramIndex(
+            String main, String root, Map<String, Entry> modules, String implicitsClass) {
+        this(main, root, modules, implicitsClass, 0);
     }
 
     /**
@@ -48,6 +57,9 @@ public record ProgramIndex(
         }
         if (implicitsClass != null) {
             out.write("implicits\t" + implicitsClass + "\n");
+        }
+        if (jdkFeature > 0) {
+            out.write("jdk\t" + jdkFeature + "\n");
         }
         for (Entry entry : modules.values()) {
             out.write(
@@ -67,6 +79,7 @@ public record ProgramIndex(
         String main = null;
         String root = null;
         String implicitsClass = null;
+        int jdkFeature = 0;
         Map<String, Entry> modules = new LinkedHashMap<>();
         BufferedReader reader =
                 new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
@@ -78,6 +91,15 @@ public record ProgramIndex(
                 root = fields[1];
             } else if (fields[0].equals("implicits") && fields.length == 2) {
                 implicitsClass = fields[1];
+            } else if (fields[0].equals("jdk") && fields.length == 2) {
+                try {
+                    jdkFeature = Integer.parseInt(fields[1]);
+                } catch (NumberFormatException e) {
+                    throw new IOException("Not a line of " + RESOURCE + ": " + line, e);
+                }
+                if (jdkFeature <= 0) {
+                    throw new IOException("Not a line of " + RESOURCE + ": " + line);
+                }
             } else if (fields[0].equals("module") && fields.length == 5) {
                 String[] exports = fields[4].isEmpty() ? new String[0] : fields[4].split(",");
                 modules.put(fields[1], new Entry(fields[1], fields[2], fields[3], exports));
@@ -88,7 +110,7 @@ public record ProgramIndex(
         if (main != null && !modules.containsKey(main)) {
             throw new IOException(RESOURCE + " names unknown main module: " + main);
         }
-        return new ProgramIndex(main, root, modules, implicitsClass);
+        return new ProgramIndex(main, root, modules, implicitsClass, jdkFeature);
     }
 
     @Override

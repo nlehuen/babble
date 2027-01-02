@@ -52,17 +52,33 @@ final class ControlFlowEffectAnalyzer {
                         w.recordCap(expr, w.evalMatchWithGuards(matchExpr, target));
                 default -> {
                     EvalResult res = w.eval(expr);
+                    Type srcType = w.effectiveType(expr);
                     Capability srcCap =
                             EffectEscapeRules.adaptSamBranchCap(
-                                    res.cap(), w.effectiveType(expr), target.expectedType());
+                                    res.cap(), srcType, target.expectedType());
                     w.checkTransfer(
                             res.ref(),
                             srcCap,
                             target.cap(),
-                            w.effectiveType(expr),
+                            srcType,
                             target.expectedType(),
                             target.desc(),
                             target.siteKey());
+                    if (EffectEscapeRules.isImplicitSamAdaptation(srcType, target.expectedType())
+                            && !w.ec.javaResolver.isDeeplyImmutable(target.expectedType())) {
+                        ValueRef adapted = w.flow.allocate(expr.nodeId(), Ownership.UNIQUE, null);
+                        if (!res.ref().isEmpty()) {
+                            w.flow.heap =
+                                    w.flow.heap.writeField(
+                                            adapted, "$sam", res.ref(), false, false, Set.of());
+                        }
+                        w.ec.adaptedSamSources.put(
+                                expr.nodeId(),
+                                new EffectChecker.AdaptedSamSource(
+                                        Type.withoutNull(srcType),
+                                        JavaSamLowering.resolveBoundCallableId(w, expr)));
+                        yield EvalResult.of(adapted, target.cap());
+                    }
                     yield EvalResult.of(res.ref(), target.cap());
                 }
             };
@@ -376,6 +392,11 @@ final class ControlFlowEffectAnalyzer {
                 w.flow.heap =
                         w.flow.heap.writeField(fresh, "$sam", leftRef, false, false, Set.of());
             }
+            w.ec.adaptedSamSources.put(
+                    cast.nodeId(),
+                    new EffectChecker.AdaptedSamSource(
+                            Type.withoutNull(src),
+                            JavaSamLowering.resolveBoundCallableId(w, cast.expr())));
             return EvalResult.of(fresh, castCap);
         }
         return EvalResult.of(

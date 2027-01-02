@@ -1026,6 +1026,10 @@ public final class DiagnosticHints {
                 message, "associative", "commutative", "idempotent", "injective", "monotone")) {
             return DiagnosticCode.E0309;
         }
+        if (startsWithAny(
+                message, "Callback passed to ", "Callback adapted to ", "Callback stored in ")) {
+            return DiagnosticCode.E0311;
+        }
         if (containsAny(message, "Effect", "effect")
                 || (message.startsWith("Type error: expected ")
                         && containsAny(message, ", got io ", ", got volatile ", ", got mut "))) {

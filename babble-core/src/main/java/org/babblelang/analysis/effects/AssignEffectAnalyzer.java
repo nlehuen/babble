@@ -283,6 +283,17 @@ final class AssignEffectAnalyzer {
             w.accum.hermetic = false;
             MemberReadEffectAnalyzer.checkStaticMemberAssign(
                     w, recvType, assignedName, rhs, rhsCap, rhsType, assign);
+            if (recvType instanceof Type.JavaClassValue) {
+                JavaSamLowering.checkJavaFieldCallbackThreadsafety(
+                        w.ec,
+                        w,
+                        recvType,
+                        assignedName,
+                        rhsType,
+                        rhsCap,
+                        rhs,
+                        rhsExpr != null ? rhsExpr : assign);
+            }
             if (rhs != null && rhs.sourceBinding() != null && w.flow.heap.isOwnedShell(rhs)) {
                 EffectEscapeRules.demoteToShared(w.state, rhs);
             }
@@ -324,8 +335,15 @@ final class AssignEffectAnalyzer {
                             + recvCap.display()
                             + " reference",
                     assign);
-        } else {
-            checkFieldTransfer(w, rhs, rhsCap, fieldCap, rhsType, assignedName, assign);
+        } else if (!(assign instanceof TypedExpr.JavaFieldWrite
+                && (assign.type() == Type.ERROR || w.ec.host.hasTypeDiagnosticIn(assign.span())))) {
+            Capability targetFieldCap =
+                    assign instanceof TypedExpr.JavaFieldWrite
+                                    && MemberReadEffectAnalyzer.isImmutableCallableValue(
+                                            rhsType, rhsCap)
+                            ? Capability.CONST_SHARED
+                            : fieldCap;
+            checkFieldTransfer(w, rhs, rhsCap, targetFieldCap, rhsType, assignedName, assign);
         }
         boolean encapThis = isDirectThis && w.isEncapsulatedPrivateField(assignedName);
         boolean writesRef =
@@ -333,6 +351,17 @@ final class AssignEffectAnalyzer {
                         && !(encapThis && w.isUnattachedUniqueOrImmutable(rhs, rhsType, assign));
         if (isDirectThis && !w.flow.constructingSelf) {
             w.accum.recordThisFieldMutated(assignedName);
+        }
+        if (assign instanceof TypedExpr.JavaFieldWrite) {
+            JavaSamLowering.checkJavaFieldCallbackThreadsafety(
+                    w.ec,
+                    w,
+                    recvType,
+                    assignedName,
+                    rhsType,
+                    rhsCap,
+                    rhs,
+                    rhsExpr != null ? rhsExpr : assign);
         }
         w.recordTargetMutation(
                 recvRef,

@@ -22,9 +22,11 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `# verified:` the bytecode proves it with no axiom at all.
 - `# trusted:` it rests on an axiom, on this member or on one that its body calls.
 
+`BIP054-I4` verifies three additional pockets from bytecode without axioms: structural immutability of `final` classes (all-`final` deeply immutable fields across the superclass chain and constructors that do not leak `this`, enabling `Send` and `Sync`), synchronous callback lifetimes (`calling`, `BIP054-D9`), and single concrete return classes (`BIP054-D8`). A callback passed to a Java SAM parameter that is neither proved/curated `calling` nor declared `threadsafe` — or stored into a Java field — must be `threadsafe` with `Sync` captures (`E0311`, `BIP054-D10`).
+
 What the bytecode of a method shows says nothing about a subclass that overrides it. Such facts are marked `(only on an object built in the same function)`: everywhere else, a call to that method gets the strictest contract (`BIP054-I3`). An axiom on an overridable method is trusted for every subclass, and is marked `(a subclass may override it)`.
 
-An axiom that the bytecode does not prove stays, and stays trusted. An axiom that the bytecode *disproves*, because the contrary happens on every path that returns normally, is an error (`BIP054-D5`): `AxiomsTestCase` checks the curated axioms, and the compiler checks the axioms of a program (`E0501`).
+An axiom that the bytecode does not prove stays, and stays trusted. An axiom that the bytecode *disproves*, because the contrary happens on every path that returns normally (including `class immutable` and `calling` axioms), is an error (`BIP054-D5`): `AxiomsTestCase` checks the curated axioms, and the compiler checks the axioms of a program (`E0501`).
 
 ## Files
 

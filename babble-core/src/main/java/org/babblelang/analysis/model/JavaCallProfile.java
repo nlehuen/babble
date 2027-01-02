@@ -20,7 +20,36 @@ public record JavaCallProfile(
         boolean fresh,
         Set<Integer> callingParams,
         boolean storesCallback,
-        JavaFactTiers facts) {
+        JavaFactTiers facts,
+        Set<Integer> inferredCallingParams) {
+
+    public JavaCallProfile {
+        callingParams = callingParams != null ? callingParams : Set.of();
+        inferredCallingParams = inferredCallingParams != null ? inferredCallingParams : Set.of();
+    }
+
+    public JavaCallProfile(
+            EffectSet effects,
+            CallContract.SlotMode receiverMode,
+            CallContract.SlotMode[] paramModes,
+            boolean explicitNothrow,
+            boolean view,
+            boolean fresh,
+            Set<Integer> callingParams,
+            boolean storesCallback,
+            JavaFactTiers facts) {
+        this(
+                effects,
+                receiverMode,
+                paramModes,
+                explicitNothrow,
+                view,
+                fresh,
+                callingParams,
+                storesCallback,
+                facts,
+                Set.of());
+    }
 
     /** This profile, with each of its facts labelled verified or trusted by {@code tiers}. */
     public JavaCallProfile withFacts(JavaFactTiers tiers) {
@@ -33,7 +62,50 @@ public record JavaCallProfile(
                 fresh,
                 callingParams,
                 storesCallback,
-                tiers);
+                tiers,
+                inferredCallingParams);
+    }
+
+    /**
+     * This profile, with bytecode-proven during-call SAM parameter indices marked borrowed ({@code
+     * BIP054-D9}).
+     */
+    public JavaCallProfile withInferredCallingParams(Set<Integer> duringCall) {
+        if (duringCall == null || duringCall.isEmpty()) {
+            return this;
+        }
+        CallContract.SlotMode[] nextModes = paramModes.clone();
+        for (int p : duringCall) {
+            if (p >= 0 && p < nextModes.length) {
+                CallContract.SlotMode old = nextModes[p];
+                if (!old.borrow()) {
+                    nextModes[p] =
+                            new CallContract.SlotMode(
+                                    old.mut(),
+                                    old.shallow(),
+                                    true,
+                                    old.unique(),
+                                    old.read(),
+                                    old.mayWriteRef());
+                }
+            }
+        }
+        return new JavaCallProfile(
+                effects,
+                receiverMode,
+                nextModes,
+                explicitNothrow,
+                view,
+                fresh,
+                callingParams,
+                storesCallback,
+                facts,
+                Set.copyOf(duringCall));
+    }
+
+    /** Whether parameter {@code paramIdx} is curated or bytecode-proven to run only during call. */
+    public boolean isDuringCall(int paramIdx) {
+        return callingParams.contains(paramIdx) || inferredCallingParams.contains(paramIdx);
     }
 
     public JavaCallProfile asTerminating() {
@@ -46,7 +118,8 @@ public record JavaCallProfile(
                 fresh,
                 callingParams,
                 storesCallback,
-                facts);
+                facts,
+                inferredCallingParams);
     }
 
     public JavaCallProfile(
@@ -74,7 +147,8 @@ public record JavaCallProfile(
                 fresh,
                 callingParams != null ? callingParams : Set.of(),
                 storesCallback,
-                JavaFactTiers.NONE);
+                JavaFactTiers.NONE,
+                Set.of());
     }
 
     public JavaCallProfile(
@@ -229,6 +303,7 @@ public record JavaCallProfile(
                 && Objects.equals(effects, that.effects)
                 && Objects.equals(receiverMode, that.receiverMode)
                 && Objects.equals(callingParams, that.callingParams)
+                && Objects.equals(inferredCallingParams, that.inferredCallingParams)
                 && Arrays.equals(paramModes, that.paramModes);
     }
 
@@ -242,6 +317,7 @@ public record JavaCallProfile(
                         view,
                         fresh,
                         callingParams,
+                        inferredCallingParams,
                         storesCallback);
         return 31 * result + Arrays.hashCode(paramModes);
     }

@@ -84,7 +84,310 @@ final class JavaSamLowering {
         }
     }
 
-    private static java.lang.reflect.Type resolveSamReturnTypeInParam(
+    static int resolveBoundCallableId(CoreEffectAnalyzer w, TypedExpr expr) {
+        if (expr == null) {
+            return -1;
+        }
+        TypedExpr unwrapped = CoreEffectAnalyzer.unwrapParens(expr);
+        if (unwrapped instanceof TypedExpr.Lambda lam) {
+            return lam.callableId();
+        }
+        if (unwrapped instanceof TypedExpr.VarRef vr && vr.binding() != null) {
+            return w.tree.boundCallableId(vr.binding());
+        }
+        return -1;
+    }
+
+    static void checkJavaCallbackThreadsafety(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            Class<?> owner,
+            String methodName,
+            Class<?> samClass,
+            Type argType,
+            Capability argCap,
+            ValueRef argRef,
+            TypedExpr argExpr) {
+        String keeper =
+                (owner != null ? owner.getName() + "." : "")
+                        + ("<init>".equals(methodName) ? "new" : methodName);
+        checkCallbackThreadsafetyImpl(
+                ec,
+                w,
+                "Callback passed to " + keeper + " must be threadsafe",
+                samClass,
+                argType,
+                argCap,
+                argRef,
+                argExpr,
+                resolveBoundCallableId(w, argExpr),
+                true,
+                new HashSet<>());
+    }
+
+    static void checkJavaFieldCallbackThreadsafety(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            Type recvType,
+            String fieldName,
+            Type rhsType,
+            Capability rhsCap,
+            ValueRef rhsRef,
+            Object siteKey) {
+        if (rhsType == null || rhsType == Type.ERROR || rhsType == Type.NULL) {
+            return;
+        }
+        Class<?> owner =
+                recvType instanceof Type.JavaClassValue jcv
+                        ? jcv.type()
+                        : JavaTypeBridge.javaClassOf(Type.withoutNull(recvType));
+        String target = (owner != null ? owner.getName() + "." : "") + fieldName;
+        int cidHint = siteKey instanceof TypedExpr te ? resolveBoundCallableId(w, te) : -1;
+        String prefix = "Callback stored in " + target + " must be threadsafe";
+        Set<NodeId> seenNodes = new HashSet<>();
+        for (Type m : Type.membersOf(Type.withoutNull(rhsType))) {
+            if (isCallbackCarrierType(m)) {
+                Class<?> samCls = samClassOfType(m);
+                checkCallbackThreadsafetyImpl(
+                        ec, w, prefix, samCls, m, rhsCap, rhsRef, siteKey, cidHint, true,
+                        seenNodes);
+            }
+        }
+    }
+
+    private static boolean isCallbackCarrierType(Type t) {
+        if (t instanceof FunctionType || t instanceof Type.Overloaded) {
+            return true;
+        }
+        if (t instanceof JavaInstanceType ji) {
+            return JavaTypes.isFunctionalInterface(ji.type());
+        }
+        if (t instanceof IntersectionType inter) {
+            for (Type part : inter.members()) {
+                if (isCallbackCarrierType(part)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (t instanceof InstanceType inst) {
+            return implementedJavaSam(inst.descriptor()) != null;
+        }
+        return false;
+    }
+
+    private static Class<?> samClassOfType(Type t) {
+        if (t instanceof JavaInstanceType ji && JavaTypes.isFunctionalInterface(ji.type())) {
+            return ji.type();
+        }
+        if (t instanceof IntersectionType inter) {
+            for (Type part : inter.members()) {
+                Class<?> c = samClassOfType(part);
+                if (c != null) {
+                    return c;
+                }
+            }
+        }
+        if (t instanceof InstanceType inst) {
+            return implementedJavaSam(inst.descriptor());
+        }
+        return null;
+    }
+
+    private static Class<?> implementedJavaSam(TypeDescriptor desc) {
+        if (desc == null || desc.parents == null) {
+            return null;
+        }
+        for (Object p : desc.parents) {
+            if (p instanceof Class<?> c && JavaTypes.isFunctionalInterface(c)) {
+                return c;
+            }
+            if (p instanceof TypeDescriptor superTd) {
+                Class<?> c = implementedJavaSam(superTd);
+                if (c != null) {
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void checkCallbackThreadsafetyImpl(
+            EffectChecker ec,
+            CoreEffectAnalyzer w,
+            String prefix,
+            Class<?> samClass,
+            Type argType,
+            Capability argCap,
+            ValueRef argRef,
+            Object siteKey,
+            int boundCallableIdHint,
+            boolean checkBabbleInstances,
+            Set<NodeId> seenNodes) {
+        if (argType == null || argType == Type.ERROR || argType == Type.NULL) {
+            return;
+        }
+        Method sam = samClass != null ? JavaTypes.functionalMethod(samClass) : null;
+        for (Type m : Type.membersOf(Type.withoutNull(argType))) {
+            if (m == Type.ERROR || m == Type.NULL) {
+                continue;
+            }
+            if (m instanceof IntersectionType inter) {
+                for (Type part : inter.members()) {
+                    if (part instanceof FunctionType
+                            || part instanceof Type.Overloaded
+                            || (part instanceof InstanceType)
+                            || (part instanceof JavaInstanceType ji
+                                    && JavaTypes.isFunctionalInterface(ji.type()))) {
+                        checkCallbackThreadsafetyImpl(
+                                ec,
+                                w,
+                                prefix,
+                                samClass != null ? samClass : samClassOfType(part),
+                                part,
+                                argCap,
+                                argRef,
+                                siteKey,
+                                boundCallableIdHint,
+                                checkBabbleInstances,
+                                seenNodes);
+                        break;
+                    }
+                }
+            } else if (m instanceof FunctionType fn) {
+                int cid = ec.callableIdOf(fn);
+                if (cid <= 0) {
+                    cid = boundCallableIdHint;
+                }
+                CallableSummary sum = cid > 0 ? ec.summaries.get(cid) : null;
+                boolean isThreadsafe =
+                        sum != null ? sum.effects().isThreadsafe() : fn.effects().isThreadsafe();
+                if (!isThreadsafe) {
+                    String reason = cid > 0 ? ec.callableNonThreadsafeReasons.get(cid) : null;
+                    w.reportOnce(reason != null ? prefix + ": " + reason : prefix, siteKey);
+                    return;
+                }
+                if (argRef != null && !argRef.isEmpty()) {
+                    CaptureInfo ci = w.flow.heap.captureOf(argRef);
+                    if (ci != null) {
+                        String reason = nonSyncCaptureReason(ec, ci);
+                        if (reason != null) {
+                            w.reportOnce(prefix + ": " + reason, siteKey);
+                            return;
+                        }
+                    }
+                }
+            } else if (m instanceof Type.Overloaded ov) {
+                for (FunctionType alt : ov.alternatives()) {
+                    if (sam == null || alt.parameters().size() == sam.getParameterCount()) {
+                        checkCallbackThreadsafetyImpl(
+                                ec,
+                                w,
+                                prefix,
+                                samClass,
+                                alt,
+                                argCap,
+                                argRef,
+                                siteKey,
+                                -1,
+                                checkBabbleInstances,
+                                seenNodes);
+                    }
+                }
+            } else if (checkBabbleInstances && m instanceof InstanceType inst) {
+                Method effSam = sam;
+                if (effSam == null) {
+                    Class<?> implSam = implementedJavaSam(inst.descriptor());
+                    effSam = implSam != null ? JavaTypes.functionalMethod(implSam) : null;
+                }
+                CallTransfer.CallbackCandidate cand =
+                        buildSingleSamCandidate(ec, w, inst, argRef, effSam);
+                if (cand.unknown() || !cand.effects().isThreadsafe()) {
+                    w.reportOnce(prefix, siteKey);
+                    return;
+                }
+                if (!ec.host.isQualSync(inst, argCap)) {
+                    w.reportOnce(prefix + ": receiver type " + inst + " is not Sync", siteKey);
+                    return;
+                }
+            } else if (checkBabbleInstances
+                    && m instanceof JavaInstanceType ji
+                    && argRef != null
+                    && !argRef.isEmpty()) {
+                Class<?> effSam =
+                        samClass != null
+                                ? samClass
+                                : (JavaTypes.isFunctionalInterface(ji.type()) ? ji.type() : null);
+                if (effSam == null || ec.host.isQualSync(ji, argCap)) {
+                    continue;
+                }
+                for (NodeId node : argRef.nodes()) {
+                    if (!seenNodes.add(node) || !(node instanceof NodeId.AllocSite site)) {
+                        continue;
+                    }
+                    InstanceType built = ec.constructedBabbleInstances.get(site.typedNodeId());
+                    EffectChecker.AdaptedSamSource adapted =
+                            ec.adaptedSamSources.get(site.typedNodeId());
+                    if (built != null) {
+                        checkCallbackThreadsafetyImpl(
+                                ec,
+                                w,
+                                prefix,
+                                effSam,
+                                built,
+                                argCap,
+                                ValueRef.of(node),
+                                siteKey,
+                                -1,
+                                true,
+                                seenNodes);
+                    } else if (adapted != null) {
+                        ValueRef samVal =
+                                w.flow.heap.readField(ValueRef.of(node), "$sam", false).value();
+                        checkCallbackThreadsafetyImpl(
+                                ec,
+                                w,
+                                prefix,
+                                effSam,
+                                adapted.sourceType(),
+                                argCap,
+                                samVal != null ? samVal : ValueRef.EMPTY,
+                                siteKey,
+                                adapted.boundCallableId(),
+                                true,
+                                seenNodes);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String nonSyncCaptureReason(EffectChecker ec, CaptureInfo ci) {
+        for (CaptureInfo.CapturedSlot slot : ci.slots()) {
+            String label = slot.label() != null ? " '" + slot.label() + "'" : "";
+            if (slot.varBinding() != null) {
+                return "captures mutable variable" + label;
+            }
+            Capability effectiveCap = slot.mut() ? Capability.MUT_SHARED : slot.capability();
+            for (NodeId target : slot.targetNodes()) {
+                if (target instanceof NodeId.AllocSite site) {
+                    InstanceType built = ec.constructedBabbleInstances.get(site.typedNodeId());
+                    if (built != null && !ec.host.isQualSync(built, effectiveCap)) {
+                        return "captures non-Sync receiver" + label;
+                    }
+                    EffectChecker.AdaptedSamSource adapted =
+                            ec.adaptedSamSources.get(site.typedNodeId());
+                    if (adapted != null
+                            && !ec.host.isQualSync(adapted.sourceType(), effectiveCap)) {
+                        return "captures non-Sync receiver" + label;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    static java.lang.reflect.Type resolveSamReturnTypeInParam(
             Method samMethod, java.lang.reflect.Type paramGenericType) {
         if (!(paramGenericType instanceof java.lang.reflect.ParameterizedType pt)) {
             return null;

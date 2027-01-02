@@ -401,7 +401,10 @@ final class TypeCheckerEffectHost implements EffectHost {
                     public boolean isJavaClassImmutable(Class<?> cls) {
                         return checker.effectChecker != null
                                 ? checker.effectChecker.isJavaClassDeeplyImmutable(cls)
-                                : AxiomRegistry.current().isDeeplyImmutable(cls);
+                                : JavaEffectResolver.isJavaClassDeeplyImmutable(
+                                        cls,
+                                        checker.pass.hostEffects,
+                                        checker.effectModifiers.localAxioms());
                     }
 
                     @Override

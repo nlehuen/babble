@@ -147,18 +147,6 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
    = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
    = note: call to 'of' is not nothrow
-
-error[E0304]: Borrowed parameter g escapes via Java call argument: mark parameter as shared g
-  --> <input>:2:39
-   |
- 2 |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
-   |                                       ^
-
-error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
-  --> <input>:2:39
-   |
- 2 |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
-   |                                       ^
 ```
 
 ## Untyped catch around Math.floorDiv, which throws only ArithmeticException, is nothrow

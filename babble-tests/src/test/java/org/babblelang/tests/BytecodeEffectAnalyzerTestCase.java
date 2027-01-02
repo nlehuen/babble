@@ -264,7 +264,9 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.interop.AxiomDumper.dumpClass(
                         Math.class, org.babblelang.analysis.interop.AxiomRegistry.standard());
         Assertions.assertTrue(
-                mathDump.startsWith("axiom java.lang.Math: class static (\n"), mathDump);
+                mathDump.startsWith(
+                        "# verified: immutable\naxiom java.lang.Math: class immutable static (\n"),
+                mathDump);
         Assertions.assertTrue(
                 mathDump.contains("def abs: fn nothrow idempotent foldable (p0: double): double"),
                 mathDump);

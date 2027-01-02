@@ -196,7 +196,8 @@ public final class JvmAotCompiler {
                         modules.get(0).id().key(),
                         relativeRoot(root, jar),
                         entries,
-                        implicitsClass);
+                        implicitsClass,
+                        Runtime.version().feature());
         Map<String, byte[]> files = new TreeMap<>(programFiles);
         files.putAll(debugFiles);
         files.putAll(runtime);
@@ -310,7 +311,8 @@ public final class JvmAotCompiler {
         }
         Files.createDirectories(outputDir);
         if (sourceFiles.isEmpty()) {
-            ProgramIndex empty = new ProgramIndex(null, null, Map.of(), null);
+            ProgramIndex empty =
+                    new ProgramIndex(null, null, Map.of(), null, Runtime.version().feature());
             return new AotResult(empty, 0, Map.of(), Map.of());
         }
         BabbleScriptEngine engine = configureEngine(request);
@@ -379,7 +381,8 @@ public final class JvmAotCompiler {
             mainKey = null;
         }
 
-        ProgramIndex index = new ProgramIndex(mainKey, null, entries, null);
+        ProgramIndex index =
+                new ProgramIndex(mainKey, null, entries, null, Runtime.version().feature());
         if (modulesToEmit == null) {
             Path indexPath = outputDir.resolve(ProgramIndex.RESOURCE);
             Files.createDirectories(indexPath.getParent());
@@ -477,6 +480,10 @@ public final class JvmAotCompiler {
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, Launcher.class.getName());
         manifest.getMainAttributes().put(new Attributes.Name("Created-By"), "babblec");
+        if (index.jdkFeature() > 0) {
+            manifest.getMainAttributes()
+                    .putValue("Build-Jdk-Spec", Integer.toString(index.jdkFeature()));
+        }
         if (jar.toAbsolutePath().getParent() != null) {
             Files.createDirectories(jar.toAbsolutePath().getParent());
         }

@@ -168,7 +168,7 @@ public class ParallelRuntimeAndInterpreterTestCase {
                     if n <= 1 then (n) else (fib(n - 1) + fib(n - 2))
                 )
                 def total = java.util.concurrent.atomic.AtomicInteger(0)
-                def worker = fn io (id: int): null -> (
+                def worker = fn io threadsafe (id: int): null -> (
                     var acc: int = 0
                     for i in 0..<20 do (
                         def p = Point(id, i)
@@ -177,10 +177,10 @@ public class ParallelRuntimeAndInterpreterTestCase {
                     total.addAndGet(acc)
                     null
                 )
-                def t1 = java.lang.Thread(fn io (): null -> (worker(1)))
-                def t2 = java.lang.Thread(fn io (): null -> (worker(2)))
-                def t3 = java.lang.Thread(fn io (): null -> (worker(3)))
-                def t4 = java.lang.Thread(fn io (): null -> (worker(4)))
+                def t1 = java.lang.Thread(fn io threadsafe (): null -> (worker(1)))
+                def t2 = java.lang.Thread(fn io threadsafe (): null -> (worker(2)))
+                def t3 = java.lang.Thread(fn io threadsafe (): null -> (worker(3)))
+                def t4 = java.lang.Thread(fn io threadsafe (): null -> (worker(4)))
                 t1.start(); t2.start(); t3.start(); t4.start()
                 t1.join(); t2.join(); t3.join(); t4.join()
                 total.get()

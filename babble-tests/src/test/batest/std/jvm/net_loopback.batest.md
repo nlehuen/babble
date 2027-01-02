@@ -4,13 +4,25 @@ References: `BIP051-I5` (`std/net.jvm.ba` loopback socket handles, timeouts, clo
 
 ```babble
 # babble preamble
+axiom java.net.ServerSocket: class notnull send sync (
+    def accept: fn io threadsafe (): java.net.Socket!
+)
+axiom java.net.Socket: class notnull (
+    def close: fn io threadsafe (): void
+    def getInputStream: fn io threadsafe (): java.io.InputStream!
+    def getOutputStream: fn io threadsafe (): java.io.OutputStream!
+)
+axiom java.io.InputStream: class (
+    def read: fn io threadsafe (b: mut array! of byte, off: int, len: int): int
+)
+axiom java.io.OutputStream: class (
+    def flush: fn io threadsafe (): void
+    def write: fn io threadsafe (b: array! of byte): void
+)
 def netMod = import("std/net")
 def text = import("std/text")
 def time = import("std/time")
-
-def failsNet = fn io (f: fn io (): any?): bool -> (
-    try (f(); false) catch: netMod.NetError (true)
-)
+def failsNet = fn io (f: fn io (): any?): bool -> (try (f(); false) catch: netMod.NetError (true))
 ```
 
 ```skip
@@ -75,7 +87,7 @@ assert(netMod.net.resolve("127.0.0.1").size() >= 1 and failsNet(fn io () -> (net
 # babble large="embeds minimal one-shot HTTP/1.1 ServerSocket responder alongside parallel client POST and GET"
 def ss = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
 def urlBase = "http://127.0.0.1:" + string(ss.getLocalPort())
-def serve = fn io (code: string, body: string): int -> (
+def serve = fn io threadsafe (code: string, body: string): int -> (
     def s = ss.accept()
     s.getInputStream().read((array of byte)(512), 0, 512)
     def out = s.getOutputStream()
@@ -85,12 +97,12 @@ def serve = fn io (code: string, body: string): int -> (
 def hdrs = map of (string, string) ()
 hdrs.put("X-T", "1")
 def frozenHdrs = freeze(hdrs)
-def t1 = java.lang.Thread(fn io (): null -> (serve("200 OK", "hi"); null))
+def t1 = java.lang.Thread(fn io threadsafe (): null -> (serve("200 OK", "hi"); null))
 t1.start()
 def r1 = netMod.http.send(netMod.HttpRequest("POST", urlBase + "/ok", frozenHdrs, "q"))
 t1.join()
 assert(r1.status == 200 and r1.text() == "hi")
-def t2 = java.lang.Thread(fn io (): null -> (serve("404 Not Found", "no"); null))
+def t2 = java.lang.Thread(fn io threadsafe (): null -> (serve("404 Not Found", "no"); null))
 t2.start()
 def r2 = netMod.http.get(urlBase + "/no")
 t2.join()
@@ -105,14 +117,14 @@ ss.close()
 def ioMod = import("std/io")
 def ss = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
 def urlBase = "http://127.0.0.1:" + string(ss.getLocalPort())
-def serveRaw = fn io (rawResp: string): int -> (
+def serveRaw = fn io threadsafe (rawResp: string): int -> (
     def s = ss.accept()
     s.getInputStream().read((array of byte)(512), 0, 512)
     def out = s.getOutputStream()
     out.write(text.encodeUtf8(rawResp))
     out.flush(); s.close(); 1
 )
-def t1 = java.lang.Thread(fn io (): null -> (serveRaw("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nstream-ok"); null))
+def t1 = java.lang.Thread(fn io threadsafe (): null -> (serveRaw("HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nstream-ok"); null))
 t1.start()
 def got = ioMod.using(netMod.http.open(netMod.HttpRequest("GET", urlBase + "/s", map(), null, true, 5000)), fn io (st: mut netMod.HttpStream): string -> (
     def buf = array of byte (16)
@@ -123,7 +135,7 @@ def got = ioMod.using(netMod.http.open(netMod.HttpRequest("GET", urlBase + "/s",
 ))
 t1.join()
 assert(got == "200|9|0|9|0|stream-ok")
-def t2 = java.lang.Thread(fn io (): null -> (serveRaw("HTTP/1.1 302 Found\r\nLocation: /next\r\nConnection: close\r\n\r\n"); null))
+def t2 = java.lang.Thread(fn io threadsafe (): null -> (serveRaw("HTTP/1.1 302 Found\r\nLocation: /next\r\nConnection: close\r\n\r\n"); null))
 t2.start()
 def redir = netMod.http.open(netMod.HttpRequest("GET", urlBase + "/r", map(), null, false, 5000))
 t2.join()
@@ -143,21 +155,21 @@ def ss2 = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"
 def url1 = "http://127.0.0.1:" + string(ss1.getLocalPort())
 def url2 = "http://127.0.0.1:" + string(ss2.getLocalPort())
 
-def readReq = fn io (sock: mut shared java.net.Socket): string -> (
+def readReq = fn io threadsafe (sock: mut shared java.net.Socket): string -> (
     def buf = array of byte (1024)
     def n = sock.getInputStream().read(buf, 0, 1024)
     if n <= 0 then ("") else (text.decodeUtf8Lossy(buf, 0, n))
 )
 
 # 1. Cross-origin (different port) 303 redirect strips Authorization and switches POST -> GET
-def t1 = java.lang.Thread(fn io (): null -> (
+def t1 = java.lang.Thread(fn io threadsafe (): null -> (
     def s = ss1.accept()
     readReq(s)
     def out = s.getOutputStream()
     out.write(text.encodeUtf8("HTTP/1.1 303 See Other\r\nLocation: " + url2 + "/final\r\nConnection: close\r\n\r\n"))
     out.flush(); s.close(); null
 ))
-def t2 = java.lang.Thread(fn io (): null -> (
+def t2 = java.lang.Thread(fn io threadsafe (): null -> (
     def s = ss2.accept()
     def reqText = readReq(s)
     def hasAuth = text.toAsciiLower(reqText).indexOf("authorization:") >= 0
@@ -176,7 +188,7 @@ t1.join(); t2.join()
 assert(resp.status == 200 and resp.text() == "GET|NOAUTH")
 
 # 2. >10 redirect hops throws NetError
-def tLoop = java.lang.Thread(fn io (): null -> (
+def tLoop = java.lang.Thread(fn io threadsafe (): null -> (
     for _ in 0..<11 do (
         def s = ss1.accept()
         readReq(s)
@@ -191,7 +203,7 @@ assert(failsNet(fn io () -> (netMod.http.get(url1 + "/loop"))))
 tLoop.join()
 
 # 3. 302 without Location returns the 302 response directly; 302 with invalid Location throws NetError; 302 POST -> GET
-def tNoLoc = java.lang.Thread(fn io (): null -> (
+def tNoLoc = java.lang.Thread(fn io threadsafe (): null -> (
     def s = ss1.accept()
     readReq(s)
     def out = s.getOutputStream()
@@ -203,7 +215,7 @@ def rNoLoc = netMod.http.get(url1 + "/noloc")
 tNoLoc.join()
 assert(rNoLoc.status == 302)
 
-def tBadLoc = java.lang.Thread(fn io (): null -> (
+def tBadLoc = java.lang.Thread(fn io threadsafe (): null -> (
     def s = ss1.accept()
     readReq(s)
     def out = s.getOutputStream()
@@ -214,7 +226,7 @@ tBadLoc.start()
 assert(failsNet(fn io () -> (netMod.http.get(url1 + "/badloc"))))
 tBadLoc.join()
 
-def t302Post = java.lang.Thread(fn io (): null -> (
+def t302Post = java.lang.Thread(fn io threadsafe (): null -> (
     def s1 = ss1.accept()
     readReq(s1)
     def o1 = s1.getOutputStream()

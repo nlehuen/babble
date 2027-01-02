@@ -1472,6 +1472,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             flow.env.put(binding, bindLocalRef(binding, init, defType, boundCap));
             flow.setBindingCap(binding, boundCap);
             ec.recordBindingCap(binding, boundCap);
+            if (info != null && !info.isReassigned() && def.init() != null) {
+                Class<?> exactCls = JavaCallLowering.exactJavaClassOf(ec, this, def.init(), init);
+                if (exactCls != null) {
+                    ec.exactBindingJavaClasses.put(binding, exactCls);
+                }
+            }
             if (info.isFileScope()) {
                 ec.recordDefinedCap(binding, boundCap);
             }

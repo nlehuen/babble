@@ -305,7 +305,7 @@ public final class AxiomData {
                     System.arraycopy(uniqueParams, 0, uParams, 0, len);
                 }
                 return new JavaCallProfile(
-                        EffectSet.IO_DECLARED,
+                        effects,
                         !isStatic,
                         false,
                         mParams,
@@ -314,7 +314,11 @@ public final class AxiomData {
                         false,
                         view,
                         shallow,
-                        fresh);
+                        fresh,
+                        readsReceiver,
+                        readParams.length == paramCount ? readParams : allTrue(paramCount),
+                        callingParams,
+                        storesCallback);
             }
             if (hasSignature) {
                 int len = Math.min(paramCount, mutParams.length);
@@ -451,6 +455,11 @@ public final class AxiomData {
 
         public boolean isEmpty() {
             return classAxioms.isEmpty() && membersByOwner.isEmpty();
+        }
+
+        @TestOnly
+        public Map<Class<?>, ClassAxiom> classAxioms() {
+            return classAxioms;
         }
 
         @TestOnly

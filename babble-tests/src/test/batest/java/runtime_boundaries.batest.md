@@ -140,10 +140,10 @@ assert(Demo.invokeAcceptString(c, null) == null and Demo.invokeAcceptString(c, "
 ## JavaTypes.checkParameter accepts Babble Runnable face and null File
 
 ```babble
-def R = class () implements java.lang.Runnable ( def run = fn () -> () )
-def tf = java.util.concurrent.ThreadFactory(fn io (r: mut shared java.lang.Runnable): java.lang.Thread -> ( java.lang.Thread(r) ))
+def R = class () implements java.lang.Runnable (def run = fn () -> ())
+def tf = java.util.concurrent.ThreadFactory(fn io (r: mut shared java.lang.Runnable) -> (r.run(); java.lang.Thread()))
 assert(tf.newThread(R()) != null)
-def ff = java.io.FilenameFilter(fn (d: java.io.File?, n: string): bool -> ( d == null ))
+def ff = java.io.FilenameFilter(fn (d: java.io.File?, n: string): bool -> (d == null))
 assert(ff.accept(null, "a") and not ff.accept(java.io.File("."), "a"))
 ```
 

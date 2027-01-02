@@ -1148,7 +1148,7 @@ def n: mut shared R = f2(fn () -> ()); assert(f1(u) and f2(o) != null and Demo.r
 def R = type java.lang.Runnable & java.io.Serializable
 def C = class () implements java.lang.Runnable, java.io.Serializable ( def run = fn () -> () )
 def f of (T: R) = fn (a: shared T, b: shared T): shared R -> ( b ); def r: shared R = f(C(), fn () -> ())
-def d = Demo(); d.action = r; d.runAction(); assert(Demo.runSerArray(...list.of(r)) == 1)
+def d = Demo(); def m: mut shared R = fn () -> (); d.action = m; d.runAction(); assert(Demo.runSerArray(...list.of(r)) == 1)
 ```
 
 ## Mixed C and fn into Java varargs T...

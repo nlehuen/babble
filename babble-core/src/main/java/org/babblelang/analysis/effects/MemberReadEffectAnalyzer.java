@@ -13,6 +13,7 @@ import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntersectionType;
 import org.babblelang.analysis.model.JavaCallProfile;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
@@ -293,6 +294,11 @@ final class MemberReadEffectAnalyzer {
                         joined = joined == null ? fieldCap : Capability.join(joined, fieldCap);
                     }
                 }
+            } else if (m instanceof JavaInstanceType) {
+                joined =
+                        joined == null
+                                ? Capability.MUT_SHARED
+                                : Capability.join(joined, Capability.MUT_SHARED);
             }
         }
         return joined != null ? joined : Capability.CONST_SHARED;
@@ -373,6 +379,35 @@ final class MemberReadEffectAnalyzer {
         return false;
     }
 
+    static boolean isImmutableCallableValue(Type rhsType, Capability rhsCap) {
+        if (rhsType == null || rhsCap == null || rhsCap.isBorrowed() || rhsCap.isMut()) {
+            return false;
+        }
+        List<Type> members = Type.membersOf(Type.withoutNull(rhsType));
+        if (members.isEmpty()) {
+            return false;
+        }
+        for (Type m : members) {
+            if (m instanceof FunctionType ft) {
+                if (ft.effects().mutThis()) {
+                    return false;
+                }
+            } else if (m instanceof Type.Overloaded ov) {
+                if (ov.alternatives().isEmpty()) {
+                    return false;
+                }
+                for (FunctionType alt : ov.alternatives()) {
+                    if (alt.effects().mutThis()) {
+                        return false;
+                    }
+                }
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static void checkStaticMemberAssign(
             CoreEffectAnalyzer w,
             Type recvType,
@@ -381,6 +416,21 @@ final class MemberReadEffectAnalyzer {
             Capability rhsCap,
             Type rhsType,
             TypedExpr assign) {
+        if (recvType instanceof Type.JavaClassValue) {
+            Capability targetCap =
+                    isImmutableCallableValue(rhsType, rhsCap)
+                            ? Capability.CONST_SHARED
+                            : Capability.MUT_SHARED;
+            w.checkTransfer(
+                    rhs,
+                    rhsCap,
+                    targetCap,
+                    rhsType,
+                    assign.type(),
+                    "static member " + fieldName,
+                    assign);
+            return;
+        }
         if (!(recvType instanceof Type.ClassValue cv)) {
             return;
         }

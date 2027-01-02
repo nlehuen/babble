@@ -19,6 +19,7 @@ import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.ModuleSummary;
@@ -98,6 +99,25 @@ public final class EffectChecker {
 
     /** The class of the object that each resolved Java constructor call builds, by its node. */
     final Map<Integer, Class<?>> constructedJavaClasses = new HashMap<>();
+
+    /**
+     * The exact class returned by each verified Java method call, by its node ({@code BIP054-D8}).
+     */
+    final Map<Integer, Class<?>> exactJavaReturnClasses = new HashMap<>();
+
+    /** The exact class bound to each immutable non-reassigned local binding ({@code BIP054-D8}). */
+    final Map<BindingId, Class<?>> exactBindingJavaClasses = new HashMap<>();
+
+    /** The Babble instance type that each Babble constructor call builds, by its node. */
+    final Map<Integer, InstanceType> constructedBabbleInstances = new HashMap<>();
+
+    /** Source callable metadata for non-borrowed Java SAM wrapper allocations, by node id. */
+    record AdaptedSamSource(Type sourceType, int boundCallableId) {}
+
+    final Map<Integer, AdaptedSamSource> adaptedSamSources = new HashMap<>();
+
+    /** Diagnostic reason why a callable failed threadsafe inference, by callableId. */
+    final Map<Integer, String> callableNonThreadsafeReasons = new HashMap<>();
 
     public final JavaEffectResolver javaResolver;
     public final AlgebraicTermExtractor algebraic;
@@ -978,6 +998,11 @@ public final class EffectChecker {
             callableThrowSites.put(fn.id(), List.copyOf(analyzer.accum.throwSites));
         } else {
             callableThrowSites.remove(fn.id());
+        }
+        if (!analyzer.accum.threadsafe && analyzer.accum.nonThreadsafeDetail != null) {
+            callableNonThreadsafeReasons.put(fn.id(), analyzer.accum.nonThreadsafeDetail);
+        } else {
+            callableNonThreadsafeReasons.remove(fn.id());
         }
         CallableSummary residual =
                 new CallableSummary(

@@ -77,6 +77,12 @@ def d = c.thenComparing(vk)
 <!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
 
 ```diagnostic
+error[E0311]: Callback passed to java.util.Comparator.thenComparing must be threadsafe: captures mutable variable 'k'
+  --> <input>:4:25
+   |
+ 4 | def d = c.thenComparing(vk)
+   |                         ^^
+
 error[E0501]: Callback kept by java.util.Comparator.thenComparing violates pure guarantee of axiom java.util.Comparator.compare
   --> <input>:4:25
    |
@@ -230,6 +236,12 @@ def c: java.util.Comparator of int = java.util.Comparator.comparing(Flip())
 <!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
 
 ```diagnostic
+error[E0311]: Callback passed to java.util.Comparator.comparing must be threadsafe
+  --> <input>:4:69
+   |
+ 4 | def c: java.util.Comparator of int = java.util.Comparator.comparing(Flip())
+   |                                                                     ^^^^^^
+
 error[E0501]: Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
   --> <input>:4:69
    |
@@ -250,6 +262,12 @@ def c: java.util.Comparator of (list of int) = java.util.Comparator.comparing(Th
 <!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
 
 ```diagnostic
+error[E0311]: Callback passed to java.util.Comparator.comparing must be threadsafe
+  --> <input>:4:79
+   |
+ 4 | def c: java.util.Comparator of (list of int) = java.util.Comparator.comparing(Thief())
+   |                                                                               ^^^^^^^
+
 error[E0501]: Callback kept by java.util.Comparator.comparing violates pure guarantee of axiom java.util.Comparator.compare
   --> <input>:4:79
    |
@@ -700,4 +718,202 @@ error[E0501]: Function nextInt violates hermetic guarantee of axiom java.util.Pr
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: axiom java.util.PrimitiveIterator$OfInt.nextInt is trusted, not verified: callers rely on it for every implementation
+```
+
+## Thread rejects io callback mutating non-Sync list
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list of int ()
+def t = java.lang.Thread(fn io () -> (xs.add(1)))
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:2:26
+   |
+ 2 | def t = java.lang.Thread(fn io () -> (xs.add(1)))
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Arrays.parallelSetAll rejects callback reading mutable list
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list(1, 2, 3)
+def arr = (array of int)(3)
+java.util.Arrays.parallelSetAll(arr, fn (i: int): int -> (xs.get(0)))
+```
+
+```diagnostic
+error[E0302]: Function violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:3:38
+   |
+ 3 | java.util.Arrays.parallelSetAll(arr, fn (i: int): int -> (xs.get(0)))
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0311]: Callback passed to java.util.Arrays.parallelSetAll must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:3:38
+   |
+ 3 | java.util.Arrays.parallelSetAll(arr, fn (i: int): int -> (xs.get(0)))
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Arrays.parallelSetAll accepts callback reading frozen list
+
+```babble
+# skip babblebabble: uses Java classes
+# skip wasm: not portable: java.util.Arrays.parallelSetAll
+def xs = freeze(list(7, 8, 9))
+def arr = (array of int)(3)
+java.util.Arrays.parallelSetAll(arr, fn (i: int): int -> (xs.get(i)))
+assert(arr.at(0) == 7 and arr.at(2) == 9)
+```
+
+## Thread accepts io threadsafe callback using AtomicInteger
+
+```babble
+# skip babblebabble: uses Java classes
+# skip wasm: not portable: java.lang.Thread
+def c = java.util.concurrent.atomic.AtomicInteger(0)
+def t = java.lang.Thread(fn io threadsafe () -> (c.incrementAndGet(); ()))
+t.start()
+t.join()
+assert(c.get() == 1)
+```
+
+## Thread rejects adapted Runnable wrapper around non-threadsafe closure
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list of int ()
+def r = java.lang.Runnable(fn io () -> (xs.add(1)))
+def t = java.lang.Thread(r)
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:3:26
+   |
+ 3 | def t = java.lang.Thread(r)
+   |                          ^
+```
+
+## Thread rejects cast Runnable wrapper around non-threadsafe closure
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list of int ()
+def r = (fn io () -> (xs.add(1))) as java.lang.Runnable
+def t = java.lang.Thread(r)
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:3:26
+   |
+ 3 | def t = java.lang.Thread(r)
+   |                          ^
+```
+
+## Thread rejects implicit adapted Runnable binding around non-threadsafe closure
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list of int ()
+def r: mut shared java.lang.Runnable = fn io () -> (xs.add(1))
+def t = java.lang.Thread(r)
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:3:26
+   |
+ 3 | def t = java.lang.Thread(r)
+   |                          ^
+```
+
+## Java field store rejects non-threadsafe closure
+
+```babble
+# skip babblebabble: uses Java classes
+def D = import("org.babblelang.tests").JavaClassDemo
+def xs = list of int ()
+def d = D()
+d.action = java.lang.Runnable(fn io () -> (xs.add(1)))
+```
+
+```diagnostic
+error[E0311]: Callback stored in org.babblelang.tests.JavaClassDemo.action must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:4:12
+   |
+ 4 | d.action = java.lang.Runnable(fn io () -> (xs.add(1)))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Java field store rejects frozen mutable object
+
+```babble
+# skip babblebabble: uses Java classes
+def Box = class (var v: int)
+def f: shared Box = freeze(Box(1))
+def ev = java.awt.Event(null, 0, null)
+ev.arg = f
+```
+
+```diagnostic
+error[E0312]: Cannot transfer const shared to mut shared (field .arg)
+  --> <input>:4:1
+   |
+ 4 | ev.arg = f
+   | ^^^^^^^^^^
+```
+
+## Thread rejects overload with non-threadsafe matching arm
+
+```babble
+# skip babblebabble: uses Java classes
+def xs = list of int ()
+def f = overload (fn io (): void -> (xs.add(1)), fn (x: int): int -> (x))
+def t = java.lang.Thread(f)
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe: captures non-Sync variable 'xs'
+  --> <input>:3:26
+   |
+ 3 | def t = java.lang.Thread(f)
+   |                          ^
+```
+
+## Thread rejects mutable class implementing Runnable
+
+```babble
+# skip babblebabble: uses Java classes
+def Bad = class (var n: int) implements java.lang.Runnable (
+    def run = fn mut () -> (this.n += 1)
+)
+def t = java.lang.Thread(Bad(0))
+```
+
+```diagnostic
+error[E0311]: Callback passed to java.lang.Thread.new must be threadsafe
+  --> <input>:4:26
+   |
+ 4 | def t = java.lang.Thread(Bad(0))
+   |                          ^^^^^^
+```
+
+## Thread accepts immutable record implementing Runnable
+
+```babble
+# skip babblebabble: uses Java classes
+# skip wasm: not portable: java.lang.Thread
+def Good = record (n: int) implements java.lang.Runnable (
+    def run = fn () -> ()
+)
+def t = java.lang.Thread(Good(1))
+t.start()
+t.join()
+assert(true)
 ```
