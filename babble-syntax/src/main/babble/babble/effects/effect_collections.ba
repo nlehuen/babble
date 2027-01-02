@@ -423,28 +423,34 @@ export def applyBuiltinMemberCall = fn (
     def arrOrStrIdxSafe = noSafeOrSpread and (isArrOrSlice or isStr) and ebnd.isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes, receiverTypes, h)
     def isIndexed = meth == "at" or meth == "get" or meth == "set"
     def ndCount = if meth == "set" then (expr.args.size() - 1) else (expr.args.size())
+    def static1dSafe = noSafeOrSpread and isArrOrSlice and isIndexed and ndCount == 1 and (meth != "set" or not expr.args.get(1).spread) and areNdIndicesProven(recT, expr.args, 1, spanTypes)
     if concreteOk then (
         accum.merge(biEff.with(em.EffectFlag.NOTHROW))
-    ) else if isArrOrSlice and isIndexed and ndCount > 1 and areNdIndicesProven(recT, expr.args, ndCount, spanTypes) then (
-        if meth != "set" then (
-            accum.merge(em.PURE_NOTHROW_FLAGS)
-        ) else if isPrimitiveElemType(recT) then (
-            accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
+    ) else if isArrOrSlice and isIndexed and ndCount > 1 then (
+        if noSafeOrSpread and (meth != "set" or not expr.args.get(ndCount).spread) and areNdIndicesProven(recT, expr.args, ndCount, spanTypes) then (
+            if meth != "set" then (
+                accum.merge(em.PURE_NOTHROW_FLAGS)
+            ) else if isPrimitiveElemType(recT) then (
+                accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
+            ) else (
+                accum.merge(biEff)
+                accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+            )
         ) else (
             accum.merge(biEff)
-            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, meth)))
         )
     ) else if (isArrOrSlice or isList) and (meth == "at" or meth == "get") and expr.args.size() == 1 then (
-        if arrOrStrIdxSafe then (
+        if arrOrStrIdxSafe or static1dSafe then (
             accum.merge(em.PURE_NOTHROW_FLAGS)
         ) else (
             accum.merge(biEff)
             accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, if isList and meth == "at" then ("get") else (meth))))
         )
     ) else if isArrOrSlice and meth == "set" and expr.args.size() == 2 and not expr.args.get(1).spread then (
-        if arrOrStrIdxSafe and isPrimitiveElemType(recT) then (
+        if (arrOrStrIdxSafe or static1dSafe) and isPrimitiveElemType(recT) then (
             accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
-        ) else if arrOrStrIdxSafe then (
+        ) else if arrOrStrIdxSafe or static1dSafe then (
             accum.merge(biEff)
             accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
         ) else (

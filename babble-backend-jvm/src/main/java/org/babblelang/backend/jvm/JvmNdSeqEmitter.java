@@ -112,6 +112,32 @@ final class JvmNdSeqEmitter {
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case FACTORY_SHAPED_OF -> {
+                if (dims.size() >= 2 && ek.isPrimitive()) {
+                    mv.loadConstant(args.size());
+                    mv.newarray(
+                            ek.isHalfFloat()
+                                    ? TypeKind.SHORT
+                                    : CallEmitter.primArrayNewArrayType(ek));
+                    Opcode storeOp =
+                            ek.isHalfFloat() ? Opcode.SASTORE : CallEmitter.primArrayStoreInsn(ek);
+                    for (int i = 0; i < args.size(); i++) {
+                        mv.dup();
+                        mv.loadConstant(i);
+                        emitter.emitAs(args.get(i), ek);
+                        mv.insn(storeOp);
+                    }
+                    emitIntArray(emitter, dims);
+                    mv.loadConstant(
+                            ek == PrimitiveKind.FLOAT16
+                                    ? (int) Slice.HALF_F16
+                                    : ek == PrimitiveKind.BFLOAT16
+                                            ? (int) Slice.HALF_BF16
+                                            : (int) Slice.HALF_NONE);
+                    mv.invokestatic(
+                            ND_ARRAY, "wrapOwned", "(Ljava/lang/Object;[IB)" + ND_ARRAY_DESC);
+                    mc.stackKind = PrimitiveKind.NONE;
+                    break;
+                }
                 pushFactoryMeta(emitter, mv, ek, op.creationTarget());
                 emitIntArray(emitter, dims);
                 emitObjectArray(emitter, args);

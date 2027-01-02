@@ -49,6 +49,12 @@ public final class NdArray implements Iterable<Object> {
         return new NdArray(backing, cloned, contiguousStrides(cloned), total, halfKind);
     }
 
+    /** Wraps freshly allocated compiler-owned {@code backing} and {@code shape} without cloning. */
+    public static NdArray wrapOwned(Object backing, int[] shape, byte halfKind) {
+        int total = checkedProduct(shape);
+        return new NdArray(backing, shape, contiguousStrides(shape), total, halfKind);
+    }
+
     static int checkedProduct(int[] dims) {
         long prod = 1L;
         for (int d : dims) {

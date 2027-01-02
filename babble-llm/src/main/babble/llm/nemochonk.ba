@@ -159,10 +159,19 @@ export def IndexerKCache = class (def headDim: dim) (
         this.count = 0
     )
 
-    def append = fn mut (key: slice of float): void -> (
-        key.copyTo(this.tail.sliceMut(this.count % KV_PAGE_SIZE, _))
+    private def bumpCount = fn mut (): void -> (
         this.count = this.count + 1
         if this.count % KV_PAGE_SIZE == 0 then (this.pages.add(freeze(this.tail.copyOf())))
+    )
+
+    def append = fn mut (key: slice of float): void -> (
+        key.copyTo(this.tail.sliceMut(this.count % KV_PAGE_SIZE, _))
+        this.bumpCount()
+    )
+
+    def appendTensor = fn mut (key: tensor of (float, dyn)): void -> (
+        key.copyTo(this.tail.sliceMut(this.count % KV_PAGE_SIZE, _))
+        this.bumpCount()
     )
 
     def readAt = fn (pos: int): slice of float -> (
@@ -1046,7 +1055,7 @@ def runMqaBatch of (B: dim) = fn (
         vHead.slice(_, m).copyTo(kvCache.vTails.at(0).sliceMut(slot, _))
         kvCache.count = pos + 1
         if kvCache.count % KV_PAGE_SIZE == 0 then (kvCache.commitFullPage())
-        idxCache.append(idxKNorm.slice(_, m).toArray().asSlice())
+        idxCache.appendTensor(idxKNorm.slice(_, m))
         for h in 0..<nHeads do (for d in 0..<hDim do (qAll.at(m, h, d) = qMat.get(h * hDim + d, m)))
     )
 

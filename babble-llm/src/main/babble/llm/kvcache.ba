@@ -39,8 +39,7 @@ def copyPage of (C: dim, H: dim, D: dim) = fn (
     from: int,
     dst: mut slice of (float, H, KV_PAGE_SIZE, D)
 ): void -> (
-    def page = src.slice(from..<from + KV_PAGE_SIZE, _, _).permute(1, 0, 2).contiguous().toArray() as array of (float, H, KV_PAGE_SIZE, D)
-    page.asSlice().copyTo(dst)
+    src.slice(from..<from + KV_PAGE_SIZE, _, _).permute(1, 0, 2).copyTo(dst)
 )
 
 # A copy of the keys and values of `KV_PAGE_SIZE` tokens in one layer.

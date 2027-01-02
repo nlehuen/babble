@@ -1054,10 +1054,11 @@ export def EffectChecker = class (
             this.walkExpr(slot, scope, accum, false)
             this.walkExpr(index, scope, accum, false)
             def before = ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
+            def static1d = isFixed and ecol.areNdIndicesProven(slotT, lhs.args, 1, this.spanTypes)
             this.walkExpr(expr.value, scope, accum, false)
             this.chargeCompound(expr, scope, accum)
             # The value may assign the index or the array.
-            def isInBounds = before and ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
+            def isInBounds = static1d or (before and ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy))
             if not isInBounds then (
                 accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(slot, "at")))
             ) else if isFixed and not ecol.isPrimitiveElemType(slotT) then (

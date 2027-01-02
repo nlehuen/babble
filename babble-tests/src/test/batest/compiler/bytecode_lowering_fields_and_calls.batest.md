@@ -479,7 +479,7 @@ assert(ia.size() == 2 and ua.get(1) == "a" and mkLocal() == 7)
 
 ```hir
 ;; hir -O0,-O1 fn=mkLocal
-fn mkLocal () -> int {pure unique}
+fn mkLocal () -> int {nothrow unique}
   (def L (class-ref L))
   (def la (array-new OF (direct-new L 3:int) (direct-new L 4:int)))
   (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))
@@ -487,7 +487,7 @@ fn mkLocal () -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=mkLocal
-fn mkLocal () -> int {pure unique}
+fn mkLocal () -> int {nothrow unique}
   (def L (class-ref L))
   (def la (array-new OF (direct-new L 3:int) (direct-new L 4:int)))
   (+:int (get-field (array-op GET var(la) 0:int).v) (get-field (array-op GET var(la) 1:int).v))

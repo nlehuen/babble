@@ -187,6 +187,58 @@ def sum = m.withDims(fn of (N: dim) (x: array of (int, 2, N)): int -> (
 assert(sum == 36)
 ```
 
+## Static in-bounds nothrow indexing on N-D arrays and records
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def stepNd = fn nothrow (m: mut array of (int, 2, 3), pts: array of (Pt, 2, 2), c: int(0..2)): int -> (
+    m.set(0, c, 10)
+    m.at(1, c) = 20
+    m.at(1, c) += m.get(0, c)
+    m.at(1, c) + pts.at(1, 0).x
+)
+def m = (array of (int, 2, 3))(init: 1)
+def p = (array of (Pt, 2, 2)).of(Pt(1, 2), Pt(3, 4), Pt(5, 6), Pt(7, 8))
+assert(stepNd(m, p, 2) == 35)
+```
+
+## Static in-bounds nothrow indexing on 1-D shaped arrays and slices
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def step1d = fn nothrow (a: mut array of (int, 4), s: mut slice of (int, 4), c: int(0..2)): int -> (
+    a.set(0, 5)
+    s.set(1, 4)
+    s.at(c) = a.get(0) + s.get(1)
+    s.at(c)
+)
+def v = (array of (int, 4))(init: 0)
+def w = (array of (int, 4))(init: 0)
+assert(step1d(v, w.asSliceMut(), 2) == 9)
+```
+
+## Inline nested array.rows across primitives and records
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def cube = array.rows(
+    array.rows(((array of int).of(1, 2)), (array of (int, 2)).of(3, 4)),
+    (array of (int, 2, 2)).of(5, 6, 7, 8)
+)
+def ps = array.rows((array of Pt).of(Pt(1, 2)), (array of Pt).of(Pt(3, 4)))
+assert(cube.at(1, 1, 0) == 7 and ps.at(1, 0) == Pt(3, 4))
+```
+
+## Inline array.rows and shaped .of across half-floats and mixed scalars
+
+```babble
+# skip interpreter-lean: unsupported: float literal
+def hf = array.rows((array of float16).of(1.5f16, 2.5f16), (array of float16).of(3.5f16, 4.5f16))
+def bf = (array of (bfloat16, 2, 1)).of(1.0bf16, 2.0bf16)
+def mix = array.rows((array of int).of(1, 2), (array of double).of(3.5, 4.5))
+assert(float(hf.at(1, 0)) == 3.5f and float(bf.at(1, 0)) == 2.0f and mix.at(0, 1) == 2.0 and mix.at(1, 0) == 3.5)
+```
+
 ## Runtime failed as cast reports N-D shape mismatch
 
 ```babble
@@ -336,4 +388,45 @@ error[E0412]: Sequence pattern destructuring requires a 1-D array, got array of 
    |
 15 |     case is array(def x, ...def rest) then (x)
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Compile-time E0307 on non-primitive N-D array write or dynamic index in fn nothrow
+
+```babble
+# skip interpreter-lean: expects a compile-time diagnostic
+def badRefSet = fn nothrow (p: mut array of (Pt, 2, 2)): void -> (p.set(0, 1, Pt(1, 2)))
+def badRefAt = fn nothrow (p: mut array of (Pt, 2, 2)): void -> (p.at(0, 1) = Pt(1, 2))
+def badDynAt = fn nothrow (m: array of (int, 2, 3), j: int): int -> (m.at(0, j))
+```
+
+```diagnostic
+error[E0307]: Function badRefSet declared nothrow violates nothrow guarantee
+  --> <input>:12:17
+   |
+12 | def badRefSet = fn nothrow (p: mut array of (Pt, 2, 2)): void -> (p.set(0, 1, Pt(1, 2)))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                   --------------------- cast 'as' may throw
+   |
+   = help: guard with 'is' before casting or wrap in 'try ... catch'
+   = note: runtime cast 'as' throws if value does not match target type
+
+error[E0307]: Function badRefAt declared nothrow violates nothrow guarantee
+  --> <input>:13:16
+   |
+13 | def badRefAt = fn nothrow (p: mut array of (Pt, 2, 2)): void -> (p.at(0, 1) = Pt(1, 2))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                  --------------------- cast 'as' may throw
+   |
+   = help: guard with 'is' before casting or wrap in 'try ... catch'
+   = note: runtime cast 'as' throws if value does not match target type
+
+error[E0307]: Function badDynAt declared nothrow violates nothrow guarantee
+  --> <input>:14:16
+   |
+14 | def badDynAt = fn nothrow (m: array of (int, 2, 3), j: int): int -> (m.at(0, j))
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                      ---------- index may be out of bounds
+   |
+   = help: iterate with 'for i in 0..<xs.size()' or guard with 'if i >= 0 and i < xs.size()'
+   = note: 'm.at' may throw IndexOutOfBoundsException (index not proven in bounds)
 ```

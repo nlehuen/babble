@@ -64,9 +64,41 @@ final class NothrowGuardAnalysis {
         return id != null && w.flow.nonNegativeBindings.contains(id);
     }
 
+    static boolean isStaticAxisInBounds(CoreEffectAnalyzer w, TypedExpr idxExpr, long ext) {
+        if (ext <= 0L || idxExpr == null) {
+            return false;
+        }
+        Long c = constantIntValue(idxExpr);
+        if (c != null) {
+            return c >= 0L && c < ext;
+        }
+        Type eff = w.effectiveType(idxExpr);
+        IntBounds ib = eff != null ? Type.effectiveIntBounds(eff) : null;
+        return ib != null && ib.min() >= 0L && ib.max() < ext;
+    }
+
     static boolean isProvenInBounds(CoreEffectAnalyzer w, TypedExpr recvExpr, TypedExpr idxExpr) {
+        if (recvExpr == null || idxExpr == null) {
+            return false;
+        }
+        Type recvType = w.effectiveType(recvExpr);
+        Type base = recvType != null ? Type.withoutNull(recvType) : null;
+        org.babblelang.analysis.model.TensorShape shape =
+                base instanceof Type.Array arr
+                        ? arr.shape()
+                        : base instanceof Type.Slice sl ? sl.shape() : null;
+        if (shape != null && shape.isFixedRank() && shape.fixedRank() == 1) {
+            var ext =
+                    org.babblelang.analysis.types.DimAlgebra.tryConstEval(
+                            ((org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
+                                            shape.items().getFirst())
+                                    .dim());
+            if (ext.isPresent() && isStaticAxisInBounds(w, idxExpr, ext.getAsLong())) {
+                return true;
+            }
+        }
         BindingId containerId = trackableContainerBinding(w, recvExpr);
-        if (containerId == null || idxExpr == null) {
+        if (containerId == null) {
             return false;
         }
         BindingId idxId = trackableBinding(w, idxExpr);

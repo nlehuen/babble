@@ -361,3 +361,19 @@ top-level:
             (+:int (+:int (*:int var(lo) 100:int) (*:int var(hi) 10:int)) 1:int)) 131:int) (==:bool (call-fn stats (nd-seq-op VIEW_SLICE name(xs) (jcall IntRange.step (range ..< 0:int 3:int) 2:int))) 126:int)))
     (call var($try0) var($try1)))
 ```
+
+## Inline array.rows of constant-shape rows fuses into a flat FACTORY_SHAPED_OF
+
+```babble
+def makeGrid = fn (x: int): mut unique array of (int, 2, 3) -> (
+    array.rows((array of int).of(x, x + 1, x + 2), (array of int).of(x + 3, x + 4, x + 5))
+)
+def g = makeGrid(10)
+assert(g.at(0, 1) == 11 and g.at(1, 2) == 15)
+```
+
+```hir
+;; hir -O0,-O1,-O2 fn=makeGrid
+fn makeGrid (x:int) -> obj {pure unique}
+  (nd-seq-op FACTORY_SHAPED_OF 2:int 3:int var(x) (+:int var(x) 1:int) (+:int var(x) 2:int) (+:int var(x) 3:int) (+:int var(x) 4:int) (+:int var(x) 5:int))
+```
