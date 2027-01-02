@@ -19,6 +19,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.PatternSyntaxException;
 
@@ -264,26 +268,9 @@ final class CribProbeBaseline {
             String failure = null;
             if (!byMode.isEmpty()) {
                 List<CribWorkerPool.BaselineFile> baselineFiles = readFiles(match.files());
-                for (Map.Entry<CribMode, List<CribProbeResolver.ResolvedProbe>> entry :
-                        byMode.entrySet()) {
-                    CribMode mode = entry.getKey();
-                    List<CribProbeResolver.ResolvedProbe> modeProbes = entry.getValue();
-                    List<CribWorkerPool.BaselineFile> orderedFiles =
-                            prioritizeFiles(baselineFiles, modeProbes);
-                    CribDebugSession.ProbeRun run =
-                            pool.evaluateBaseline(
-                                    mode,
-                                    orderedFiles,
-                                    modeProbes,
-                                    verify,
-                                    timeoutMs,
-                                    forcePortable);
-                    if (run.failure() != null) {
-                        failure = run.failure();
-                        break;
-                    }
-                    mergeRun(modeProbes, run, accum);
-                }
+                failure =
+                        evaluateByMode(
+                                byMode, baselineFiles, verify, timeoutMs, forcePortable, accum);
             }
 
             long elapsedMs = Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
@@ -301,6 +288,135 @@ final class CribProbeBaseline {
                     rawGlob, match.files().size(), elapsedMs, false, Map.copyOf(result), failure);
         } finally {
             lock.unlock();
+        }
+    }
+
+    private record BaselineShard(
+            CribMode mode,
+            List<CribWorkerPool.BaselineFile> files,
+            List<CribProbeResolver.ResolvedProbe> probes) {}
+
+    private String evaluateByMode(
+            Map<CribMode, List<CribProbeResolver.ResolvedProbe>> byMode,
+            List<CribWorkerPool.BaselineFile> baselineFiles,
+            boolean verify,
+            long timeoutMs,
+            boolean forcePortable,
+            Map<String, MutableBaseline> accum)
+            throws InterruptedException {
+        int workerCount = Math.max(1, config.workers());
+        if (workerCount <= 1) {
+            for (Map.Entry<CribMode, List<CribProbeResolver.ResolvedProbe>> entry :
+                    byMode.entrySet()) {
+                CribMode mode = entry.getKey();
+                List<CribProbeResolver.ResolvedProbe> modeProbes = entry.getValue();
+                List<CribWorkerPool.BaselineFile> orderedFiles =
+                        prioritizeFiles(baselineFiles, modeProbes);
+                CribDebugSession.ProbeRun run =
+                        pool.evaluateBaseline(
+                                mode, orderedFiles, modeProbes, verify, timeoutMs, forcePortable);
+                if (run.failure() != null) {
+                    return run.failure();
+                }
+                mergeRun(modeProbes, run, accum);
+            }
+            return null;
+        }
+
+        int shardsPerMode = Math.max(1, (workerCount + byMode.size() - 1) / byMode.size());
+        List<BaselineShard> shards = new ArrayList<>();
+        for (Map.Entry<CribMode, List<CribProbeResolver.ResolvedProbe>> entry : byMode.entrySet()) {
+            CribMode mode = entry.getKey();
+            List<CribProbeResolver.ResolvedProbe> modeProbes = entry.getValue();
+            List<CribWorkerPool.BaselineFile> ordered = prioritizeFiles(baselineFiles, modeProbes);
+            int shardCount =
+                    ordered.size() < 8
+                            ? 1
+                            : Math.min(shardsPerMode, Math.max(1, ordered.size() / 4));
+            if (shardCount <= 1) {
+                shards.add(new BaselineShard(mode, ordered, modeProbes));
+            } else {
+                int total = ordered.size();
+                for (int s = 0; s < shardCount; s++) {
+                    int from = (s * total) / shardCount;
+                    int to = ((s + 1) * total) / shardCount;
+                    if (from < to) {
+                        shards.add(new BaselineShard(mode, ordered.subList(from, to), modeProbes));
+                    }
+                }
+            }
+        }
+
+        if (shards.size() <= 1) {
+            BaselineShard only = shards.get(0);
+            CribDebugSession.ProbeRun run =
+                    pool.evaluateBaseline(
+                            only.mode(),
+                            only.files(),
+                            only.probes(),
+                            verify,
+                            timeoutMs,
+                            forcePortable);
+            if (run.failure() != null) {
+                return run.failure();
+            }
+            mergeRun(only.probes(), run, accum);
+            return null;
+        }
+
+        int threads = Math.min(workerCount, shards.size());
+        ExecutorService exec =
+                Executors.newFixedThreadPool(
+                        threads,
+                        r -> {
+                            Thread t = new Thread(r, "crib-baseline");
+                            t.setDaemon(true);
+                            return t;
+                        });
+        try {
+            List<Future<CribDebugSession.ProbeRun>> futures = new ArrayList<>(shards.size());
+            for (BaselineShard shard : shards) {
+                futures.add(
+                        exec.submit(() ->
+                                pool.evaluateBaseline(
+                                        shard.mode(),
+                                        shard.files(),
+                                        shard.probes(),
+                                        verify,
+                                        timeoutMs,
+                                        forcePortable)));
+            }
+            for (int i = 0; i < shards.size(); i++) {
+                CribDebugSession.ProbeRun run;
+                try {
+                    run = futures.get(i).get();
+                } catch (InterruptedException ie) {
+                    for (Future<?> f : futures) {
+                        f.cancel(true);
+                    }
+                    throw ie;
+                } catch (ExecutionException ee) {
+                    for (Future<?> f : futures) {
+                        f.cancel(true);
+                    }
+                    Throwable cause = ee.getCause();
+                    if (cause instanceof InterruptedException ie) {
+                        throw ie;
+                    }
+                    return "baseline shard failed: "
+                            + (cause != null ? cause.getMessage() : ee.getMessage());
+                }
+                if (run.failure() != null) {
+                    for (Future<?> f : futures) {
+                        f.cancel(true);
+                    }
+                    return run.failure();
+                }
+                mergeRun(shards.get(i).probes(), run, accum);
+            }
+            return null;
+        } finally {
+            exec.shutdownNow();
         }
     }
 

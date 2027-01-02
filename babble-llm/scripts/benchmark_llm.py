@@ -35,6 +35,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 
 LLAMA_CPP_DEFAULT_TAG = "b13743"
 LLAMA_CPP_ASSET_TEMPLATE = "llama-{tag}-bin-ubuntu-vulkan-x64.tar.gz"
@@ -155,6 +156,143 @@ def repo_root() -> Path:
 
 def gguf_cache_dir() -> Path:
     return Path.home() / ".cache" / "babble-gguf"
+
+
+@dataclass(frozen=True)
+class GpuProcessInfo:
+    pid: int
+    proc_type: str  # "C", "G", or "C+G"
+    name: str
+    used_mib: float
+
+
+DESKTOP_GPU_BASENAME_PREFIXES: tuple[str, ...] = (
+    "kwin",
+    "plasma",
+    "gnome-shell",
+    "mutter",
+    "xorg",
+    "xwayland",
+    "sway",
+    "hyprland",
+    "waybar",
+    "xdg-desktop-portal",
+)
+
+
+def is_desktop_shell_process(proc_name: str) -> bool:
+    base = Path(proc_name).name.lower()
+    return any(base.startswith(prefix) for prefix in DESKTOP_GPU_BASENAME_PREFIXES)
+
+
+def query_gpu_utilization_pct(gpu_index: int) -> float:
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "-i",
+                str(gpu_index),
+                "--query-gpu=utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        ).strip()
+        return float(out.splitlines()[0].strip())
+    except Exception:
+        return 0.0
+
+
+def query_gpu_processes(gpu_index: int) -> list[GpuProcessInfo]:
+    try:
+        xml_out = subprocess.check_output(
+            ["nvidia-smi", "-i", str(gpu_index), "-q", "-x"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=4,
+        )
+        root = ET.fromstring(xml_out)
+    except Exception:
+        return []
+    procs: list[GpuProcessInfo] = []
+    for pnode in root.findall(".//processes/process_info"):
+        pid_txt = (pnode.findtext("pid") or "").strip()
+        ptype = (pnode.findtext("type") or "").strip()
+        pname = (pnode.findtext("process_name") or "").strip()
+        mem_txt = (pnode.findtext("used_memory") or "").strip()
+        if not pid_txt.isdigit():
+            continue
+        used_mib = 0.0
+        m = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*MiB", mem_txt, re.I)
+        if m:
+            used_mib = float(m.group(1))
+        procs.append(
+            GpuProcessInfo(pid=int(pid_txt), proc_type=ptype, name=pname, used_mib=used_mib)
+        )
+    return procs
+
+
+def find_gpu_contention_reasons(
+    util_samples: tuple[float, float],
+    procs: list[GpuProcessInfo],
+    self_pid: int,
+    max_proc_vram_mib: float = 1024.0,
+    max_compute_vram_mib: float = 256.0,
+    max_sustained_util_pct: float = 20.0,
+) -> list[str]:
+    reasons: list[str] = []
+    if min(util_samples) >= max_sustained_util_pct:
+        reasons.append(
+            f"sustained GPU utilization is {util_samples[0]:.0f}%..{util_samples[1]:.0f}% "
+            f"(>= {max_sustained_util_pct:.0f}%)"
+        )
+    for p in procs:
+        if p.pid == self_pid:
+            continue
+        if p.used_mib >= max_proc_vram_mib:
+            reasons.append(
+                f"PID {p.pid} ({p.name}, type={p.proc_type}) holds {p.used_mib:.0f} MiB VRAM "
+                f"(>= {max_proc_vram_mib:.0f} MiB)"
+            )
+        elif (
+            "C" in p.proc_type
+            and not is_desktop_shell_process(p.name)
+            and p.used_mib >= max_compute_vram_mib
+        ):
+            reasons.append(
+                f"compute PID {p.pid} ({p.name}, type={p.proc_type}) holds {p.used_mib:.0f} MiB VRAM "
+                f"(>= {max_compute_vram_mib:.0f} MiB)"
+            )
+    return reasons
+
+
+def verify_gpu_uncontended(gpu_index: int) -> None:
+    if shutil.which("nvidia-smi") is None:
+        return
+    u1 = query_gpu_utilization_pct(gpu_index)
+    time.sleep(0.15)
+    u2 = query_gpu_utilization_pct(gpu_index)
+    procs = query_gpu_processes(gpu_index)
+    reasons = find_gpu_contention_reasons((u1, u2), procs, os.getpid())
+    if not reasons:
+        return
+    lines = [
+        f"[error] Host GPU {gpu_index} is currently contended — refusing to record polluted GPU benchmarks:",
+    ]
+    for r in reasons:
+        lines.append(f"  - {r}")
+    if procs:
+        lines.append("  Active GPU processes:")
+        for p in sorted(procs, key=lambda x: x.used_mib, reverse=True):
+            lines.append(
+                f"    PID {p.pid:>7d}  [{p.proc_type:<3s}]  {p.used_mib:>7.0f} MiB  {p.name}"
+            )
+    lines.append(
+        "  Close competing GPU workloads (games, servers, renderers) or pass --allow-gpu-contention to override."
+    )
+    print("\n".join(lines), file=sys.stderr)
+    raise SystemExit(2)
 
 
 def query_total_gpu_vram_used_mib(gpu_index: int) -> float:
@@ -1023,6 +1161,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Reload completed OK cells from --json-output before running remaining cells",
     )
+    p.add_argument(
+        "--allow-gpu-contention",
+        action="store_true",
+        help="Proceed with GPU modes even if nvidia-smi reports active GPU contention",
+    )
     p.add_argument("--skip-spotless", action="store_true", help="Skip mvn spotless:apply on generated Markdown")
     return p.parse_args()
 
@@ -1040,6 +1183,9 @@ def main() -> int:
     selected_modes = [(k, lbl, g) for k, lbl, g in MODE_SPECS if k in wanted_modes]
     if not selected_modes:
         raise SystemExit(f"No matching modes in --modes={args.modes}")
+
+    if any(is_gpu for _, _, is_gpu in selected_modes) and not args.allow_gpu_contention:
+        verify_gpu_uncontended(args.gpu_index)
 
     llm_jar, wgpu_jar = ensure_babble_jars(root, force_build=args.build)
     llama_dir = ensure_llama_cpp(args.llama_dir or None, args.llama_tag)

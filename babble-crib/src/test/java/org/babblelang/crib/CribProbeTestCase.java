@@ -822,4 +822,66 @@ public class CribProbeTestCase {
             Assertions.assertEquals(400, resp.statusCode(), bad + ": " + resp.body());
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void multiWorkerShardedBaselineUnionsCoverageAcrossFiles(@TempDir Path root)
+            throws Exception {
+        Path suiteDir = Files.createDirectories(root.resolve("suite"));
+        for (int i = 0; i < 10; i++) {
+            String armExpr = (i == 7) ? "assert(not ('b' in ('c'..'f')))" : "assert(1 + 1 == 2)";
+            Files.writeString(
+                    suiteDir.resolve("f" + i + ".batest.md"),
+                    "# File " + i + "\n\n## Case\n```babble\n" + armExpr + "\n```\n",
+                    StandardCharsets.UTF_8);
+        }
+        String charRangeBranch =
+                "org.babblelang.runtime.jvm.CharRange:"
+                        + findCharRangeLine("if (value < startChar)")
+                        + ":br";
+        CribConfig cfg =
+                new CribConfig(
+                        "127.0.0.1",
+                        0,
+                        2,
+                        10_000L,
+                        60_000L,
+                        50,
+                        262_144,
+                        "384m",
+                        "256m",
+                        false,
+                        8,
+                        true,
+                        32,
+                        5_000,
+                        root);
+        try (CribServer multiServer = new CribServer(cfg)) {
+            multiServer.start();
+            String url = "http://127.0.0.1:" + multiServer.port();
+            String hitMissedArm =
+                    "# Draft\n## Missed arm\n```babble\nassert('d' in ('c'..'f'))\n```\n";
+            HttpResponse<String> resp =
+                    client.send(
+                            HttpRequest.newBuilder(
+                                            URI.create(
+                                                    url
+                                                            + "/crib?modes=O1&timeout=20000&probeBaseline="
+                                                            + URLEncoder.encode(
+                                                                    "suite/**",
+                                                                    StandardCharsets.UTF_8)
+                                                            + probes(charRangeBranch)))
+                                    .timeout(Duration.ofSeconds(60))
+                                    .POST(HttpRequest.BodyPublishers.ofString(hitMissedArm))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString());
+            Assertions.assertEquals(200, resp.statusCode(), resp.body());
+            Map<String, Object> json = CribProtocol.parseObject(resp.body());
+            Assertions.assertEquals(10L, num(json.get("baselineFiles")), resp.body());
+            Map<String, Object> p = probe(json, 0);
+            Assertions.assertEquals("all", p.get("credited"), p.toString());
+            Assertions.assertEquals(1L, num(p.get("armsCredited")), p.toString());
+            Assertions.assertEquals(1L, num(p.get("armsTotal")), p.toString());
+        }
+    }
 }

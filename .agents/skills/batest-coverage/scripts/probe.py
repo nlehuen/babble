@@ -51,8 +51,14 @@ def health(base):
         return None
 
 
-def start_crib(base):
+def default_workers():
+    cpus = os.cpu_count() or 2
+    return min(4, max(1, cpus // 4))
+
+
+def start_crib(base, workers=None):
     port = urllib.parse.urlparse(base).port or 7331
+    worker_count = workers if workers and workers > 0 else default_workers()
     jars = sorted(glob.glob("babble-crib/target/babble-crib-*-SNAPSHOT.jar"))
     if not jars:
         die("No babble-crib/target/babble-crib-*-SNAPSHOT.jar: run `mvn -B -q install -DskipTests` first")
@@ -73,6 +79,8 @@ def start_crib(base):
             "org.babblelang.crib.CribMain",
             "--port",
             str(port),
+            "--workers",
+            str(worker_count),
             "--root",
             os.getcwd(),
         ],
@@ -82,7 +90,10 @@ def start_crib(base):
     )
     for _ in range(120):
         if health(base):
-            print(f"Started a crib on {base} (log: target/crib.log)", file=sys.stderr)
+            print(
+                f"Started a crib on {base} with {worker_count} worker(s) (log: target/crib.log)",
+                file=sys.stderr,
+            )
             return
         time.sleep(0.5)
     die(f"The crib didn't answer on {base} within 60 s (see target/crib.log)")
@@ -100,6 +111,7 @@ def main():
     ap.add_argument("--baseline", help="probeBaseline=<glob> relative to the crib's --root")
     ap.add_argument("--portable", action="store_true", help="forcePortable=true (pure-Babble std/*.ba)")
     ap.add_argument("--start", action="store_true", help="start a crib if none answers")
+    ap.add_argument("--workers", type=int, help="worker JVM count when starting a crib (default: auto 1..4)")
     ap.add_argument("--recycle", action="store_true", help="POST /recycle first")
     ap.add_argument("--json", action="store_true", help="print the JSON answer instead of text")
     args = ap.parse_args()
@@ -109,7 +121,7 @@ def main():
     if info is None:
         if not args.start:
             die(f"No crib on {base}: start one with --start or `java -jar babble-crib/target/babble-crib-*.jar`")
-        start_crib(base)
+        start_crib(base, workers=args.workers)
         info = health(base)
     if args.probes and not info.get("probesAvailable", False):
         die("This crib can't probe (started with --no-probes, or no jdk.jdi / jdk.jdwp.agent)")
@@ -140,8 +152,9 @@ def main():
     url = base + "/crib?" + urllib.parse.urlencode(query)
     with open(args.file, "rb") as f:
         body = f.read()
+    http_timeout = 300 if args.baseline else 120
     try:
-        status, text = request(url, data=body)
+        status, text = request(url, data=body, timeout=http_timeout)
     except urllib.error.HTTPError as e:
         print(e.read().decode("utf-8", "replace"), end="")
         sys.exit(2)

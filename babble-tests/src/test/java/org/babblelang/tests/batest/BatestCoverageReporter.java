@@ -863,6 +863,18 @@ public final class BatestCoverageReporter {
         return parsed;
     }
 
+    static boolean scopesCreditMode(Set<Scope> gatedScopes, String modeLabel) {
+        if (gatedScopes == null || gatedScopes.isEmpty()) {
+            return true;
+        }
+        for (Scope s : gatedScopes) {
+            if (CoverageScopes.Scope.valueOf(s.name()).credits(modeLabel)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static void run(
             Path reportDir,
             Path xmlInterpret,
@@ -1207,21 +1219,38 @@ public final class BatestCoverageReporter {
             throws Exception {
         Files.createDirectories(reportDir);
         boolean scopedRun = gatedScopes != null && !gatedScopes.isEmpty();
-
         Path interpretPath = reportDir.resolve("outcomes-interpret.jsonl");
-        boolean hasInterpretOutcomes = !scopedRun || Files.isRegularFile(interpretPath);
+        Path compilePath = reportDir.resolve("outcomes-compile.jsonl");
+        Path compileO0Path = reportDir.resolve("outcomes-compile-O0.jsonl");
+        Path compileO2Path = reportDir.resolve("outcomes-compile-O2.jsonl");
+
+        boolean wantInterpret = scopesCreditMode(gatedScopes, "interpret");
+        boolean wantO1 = scopesCreditMode(gatedScopes, "O1");
+        boolean wantO0 = scopesCreditMode(gatedScopes, "O0");
+        boolean wantO2 = scopesCreditMode(gatedScopes, "O2");
+        boolean anyWantedFile =
+                (wantInterpret && Files.isRegularFile(interpretPath))
+                        || (wantO1 && Files.isRegularFile(compilePath))
+                        || (wantO0 && Files.isRegularFile(compileO0Path))
+                        || (wantO2 && Files.isRegularFile(compileO2Path));
+        boolean filterUnwantedModes = scopedRun && anyWantedFile;
+
+        boolean hasInterpretOutcomes =
+                (!filterUnwantedModes || wantInterpret)
+                        && (!scopedRun || Files.isRegularFile(interpretPath));
         Map<CaseKey, RecordedOutcome> interpretOutcomes =
                 hasInterpretOutcomes ? readOutcomes(interpretPath) : Map.of();
-        Path compilePath = reportDir.resolve("outcomes-compile.jsonl");
-        boolean hasCompileOutcomes = !scopedRun || Files.isRegularFile(compilePath);
+        boolean hasCompileOutcomes =
+                (!filterUnwantedModes || wantO1)
+                        && (!scopedRun || Files.isRegularFile(compilePath));
         Map<CaseKey, RecordedOutcome> compileOutcomes =
                 hasCompileOutcomes ? readOutcomes(compilePath) : Map.of();
-        Path compileO0Path = reportDir.resolve("outcomes-compile-O0.jsonl");
-        boolean hasCompileO0Outcomes = Files.isRegularFile(compileO0Path);
+        boolean hasCompileO0Outcomes =
+                (!filterUnwantedModes || wantO0) && Files.isRegularFile(compileO0Path);
         Map<CaseKey, RecordedOutcome> compileO0Outcomes =
                 hasCompileO0Outcomes ? readOutcomes(compileO0Path) : Map.of();
-        Path compileO2Path = reportDir.resolve("outcomes-compile-O2.jsonl");
-        boolean hasCompileO2Outcomes = Files.isRegularFile(compileO2Path);
+        boolean hasCompileO2Outcomes =
+                (!filterUnwantedModes || wantO2) && Files.isRegularFile(compileO2Path);
         Map<CaseKey, RecordedOutcome> compileO2Outcomes =
                 hasCompileO2Outcomes ? readOutcomes(compileO2Path) : Map.of();
 

@@ -8,15 +8,23 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 
 /**
  * Isolated, timeout-enforced, bounded-cache Node.js (V8) subprocess runner for optional {@code
@@ -155,7 +163,12 @@ public final class WasmExecWorker implements Closeable {
             })();
             """;
 
-    private static volatile Boolean nodeAvailable;
+    private record ResolvedNode(String executable, int majorVersion, boolean supportsExnrefFlag) {}
+
+    private static final int PREFERRED_NODE_MAJOR = 24;
+    private static final int MIN_WASM_NODE_MAJOR = 22;
+
+    private static volatile ResolvedNode resolvedNode;
     private static volatile List<String> nodeBaseCmd;
 
     private final ExecutorService readerExec =
@@ -170,28 +183,239 @@ public final class WasmExecWorker implements Closeable {
     private boolean staticLoaderInitialized;
 
     public static boolean isNodeAvailable() {
-        Boolean cached = nodeAvailable;
+        return resolveNode().majorVersion() > 0;
+    }
+
+    /** Returns the major version of the resolved Node.js executable, or {@code -1} if absent. */
+    public static int nodeMajorVersion() {
+        return resolveNode().majorVersion();
+    }
+
+    /** Returns the resolved Node.js executable path (or {@code "node"} if none was found). */
+    public static String resolveNodeExecutable() {
+        String exe = resolveNode().executable();
+        return exe != null ? exe : "node";
+    }
+
+    /** Whether the resolved Node.js runtime accepts {@code --experimental-wasm-exnref}. */
+    public static boolean supportsExnrefFlag() {
+        return resolveNode().supportsExnrefFlag();
+    }
+
+    private static ResolvedNode resolveNode() {
+        ResolvedNode cached = resolvedNode;
         if (cached != null) {
             return cached;
         }
         synchronized (WasmExecWorker.class) {
-            if (nodeAvailable != null) {
-                return nodeAvailable;
+            if (resolvedNode != null) {
+                return resolvedNode;
             }
-            try {
-                Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
-                boolean finished = p.waitFor(5, TimeUnit.SECONDS);
-                nodeAvailable = finished && p.exitValue() == 0;
-                if (!finished) {
-                    p.destroyForcibly();
-                }
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                nodeAvailable = false;
+            List<String> explicit = new ArrayList<>(2);
+            String prop = System.getProperty("babble.node");
+            if (prop != null && !prop.isBlank()) {
+                explicit.add(prop.trim());
             }
-            return nodeAvailable;
+            String env = System.getenv("NODE_BIN");
+            if (env != null && !env.isBlank()) {
+                explicit.add(env.trim());
+            }
+            String homeProp = System.getProperty("user.home", "");
+            Path homeDir = homeProp.isBlank() ? null : Path.of(homeProp);
+            List<String> fallbacks =
+                    collectFallbackNodeCandidates(
+                            homeDir,
+                            System.getenv("NVM_DIR"),
+                            System.getenv("FNM_DIR"),
+                            System.getenv("VOLTA_HOME"));
+            resolvedNode = selectNodeFromCandidates(explicit, "node", fallbacks);
+            return resolvedNode;
+        }
+    }
+
+    /**
+     * Collects fallback Node.js binary paths across {@code nvm}, {@code fnm}, {@code volta}, and
+     * Homebrew / {@code /usr/local/bin} for non-interactive shells (Maven Surefire, IDE runners,
+     * {@code -crib}) that do not source interactive shell profiles.
+     */
+    public static List<String> collectFallbackNodeCandidates(
+            Path homeDir, String nvmDirEnv, String fnmDirEnv, String voltaHomeEnv) {
+        Set<String> ordered = new LinkedHashSet<>();
+        boolean windows =
+                System.getProperty("os.name", "")
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("win");
+        String binName = windows ? "node.exe" : "node";
+
+        Path nvmVersions = null;
+        if (nvmDirEnv != null && !nvmDirEnv.isBlank()) {
+            nvmVersions = Path.of(nvmDirEnv.trim(), "versions", "node");
+        } else if (homeDir != null) {
+            nvmVersions = homeDir.resolve(".nvm").resolve("versions").resolve("node");
+        }
+        addVersionedDirCandidates(nvmVersions, Path.of("bin", binName), ordered);
+
+        List<Path> fnmRoots = new ArrayList<>(2);
+        if (fnmDirEnv != null && !fnmDirEnv.isBlank()) {
+            fnmRoots.add(Path.of(fnmDirEnv.trim(), "node-versions"));
+        }
+        if (homeDir != null) {
+            fnmRoots.add(
+                    homeDir.resolve(".local")
+                            .resolve("share")
+                            .resolve("fnm")
+                            .resolve("node-versions"));
+            fnmRoots.add(homeDir.resolve(".fnm").resolve("node-versions"));
+        }
+        for (Path fnmRoot : fnmRoots) {
+            addVersionedDirCandidates(fnmRoot, Path.of("installation", "bin", binName), ordered);
+        }
+
+        if (voltaHomeEnv != null && !voltaHomeEnv.isBlank()) {
+            addIfExecutable(Path.of(voltaHomeEnv.trim(), "bin", binName), ordered);
+        } else if (homeDir != null) {
+            addIfExecutable(homeDir.resolve(".volta").resolve("bin").resolve(binName), ordered);
+        }
+        addIfExecutable(Path.of("/home/linuxbrew/.linuxbrew/bin", binName), ordered);
+        addIfExecutable(Path.of("/opt/homebrew/bin", binName), ordered);
+        addIfExecutable(Path.of("/usr/local/bin", binName), ordered);
+        return List.copyOf(ordered);
+    }
+
+    private static void addVersionedDirCandidates(Path versionsRoot, Path relExe, Set<String> out) {
+        if (versionsRoot == null || !Files.isDirectory(versionsRoot)) {
+            return;
+        }
+        List<Path> dirs;
+        try (Stream<Path> stream = Files.list(versionsRoot)) {
+            dirs =
+                    stream.filter(Files::isDirectory)
+                            .sorted(
+                                    Comparator.comparing(
+                                                    (Path p) ->
+                                                            parseSemverTuple(
+                                                                    p.getFileName().toString()),
+                                                    Arrays::compare)
+                                            .reversed())
+                            .toList();
+        } catch (IOException ignored) {
+            return;
+        }
+        for (Path dir : dirs) {
+            addIfExecutable(dir.resolve(relExe), out);
+        }
+    }
+
+    private static void addIfExecutable(Path candidate, Set<String> out) {
+        if (candidate != null && Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
+            out.add(candidate.toAbsolutePath().normalize().toString());
+        }
+    }
+
+    static int[] parseSemverTuple(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (s.startsWith("v") || s.startsWith("V")) {
+            s = s.substring(1);
+        }
+        int[] parts = new int[3];
+        int start = 0;
+        for (int i = 0; i < 3 && start < s.length(); i++) {
+            int end = start;
+            while (end < s.length() && Character.isDigit(s.charAt(end))) {
+                end++;
+            }
+            if (end > start) {
+                try {
+                    parts[i] = Integer.parseInt(s.substring(start, end));
+                } catch (NumberFormatException ignored) {
+                    parts[i] = 0;
+                }
+            }
+            start = (end < s.length() && s.charAt(end) == '.') ? end + 1 : s.length();
+        }
+        return parts;
+    }
+
+    private static ResolvedNode selectNodeFromCandidates(
+            List<String> explicit, String pathCandidate, List<String> fallbacks) {
+        for (String cand : explicit) {
+            int major = probeNodeMajor(cand);
+            if (major > 0) {
+                return new ResolvedNode(cand, major, probeExnrefFlag(cand));
+            }
+        }
+        int pathMajor = pathCandidate != null ? probeNodeMajor(pathCandidate) : -1;
+        if (pathMajor >= PREFERRED_NODE_MAJOR) {
+            return new ResolvedNode(pathCandidate, pathMajor, probeExnrefFlag(pathCandidate));
+        }
+
+        String bestGe22 = pathMajor >= MIN_WASM_NODE_MAJOR ? pathCandidate : null;
+        int bestGe22Major = pathMajor >= MIN_WASM_NODE_MAJOR ? pathMajor : -1;
+        String anyWorking = pathMajor > 0 ? pathCandidate : null;
+        int anyWorkingMajor = pathMajor > 0 ? pathMajor : -1;
+
+        for (String cand : fallbacks) {
+            int major = probeNodeMajor(cand);
+            if (major >= PREFERRED_NODE_MAJOR) {
+                return new ResolvedNode(cand, major, probeExnrefFlag(cand));
+            }
+            if (major >= MIN_WASM_NODE_MAJOR && major > bestGe22Major) {
+                bestGe22 = cand;
+                bestGe22Major = major;
+            }
+            if (major > 0 && anyWorking == null) {
+                anyWorking = cand;
+                anyWorkingMajor = major;
+            }
+        }
+        if (bestGe22 != null) {
+            return new ResolvedNode(bestGe22, bestGe22Major, probeExnrefFlag(bestGe22));
+        }
+        if (anyWorking != null) {
+            return new ResolvedNode(anyWorking, anyWorkingMajor, probeExnrefFlag(anyWorking));
+        }
+        return new ResolvedNode(null, -1, false);
+    }
+
+    private static int probeNodeMajor(String executable) {
+        try {
+            Process p = new ProcessBuilder(executable, "-v").redirectErrorStream(true).start();
+            String out =
+                    new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            boolean finished = p.waitFor(5, TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                return -1;
+            }
+            if (p.exitValue() == 0 && (out.startsWith("v") || out.startsWith("V"))) {
+                int major = parseSemverTuple(out)[0];
+                return major > 0 ? major : -1;
+            }
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return -1;
+    }
+
+    private static boolean probeExnrefFlag(String executable) {
+        try {
+            Process p =
+                    new ProcessBuilder(executable, "--experimental-wasm-exnref", "-e", "0")
+                            .redirectErrorStream(true)
+                            .start();
+            boolean finished = p.waitFor(5, TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                return false;
+            }
+            return p.exitValue() == 0;
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
         }
     }
 
@@ -204,27 +428,12 @@ public final class WasmExecWorker implements Closeable {
             if (nodeBaseCmd != null) {
                 return nodeBaseCmd;
             }
-            boolean supportsExnrefFlag = false;
-            try {
-                Process p =
-                        new ProcessBuilder("node", "--experimental-wasm-exnref", "-e", "0")
-                                .redirectErrorStream(true)
-                                .start();
-                boolean finished = p.waitFor(5, TimeUnit.SECONDS);
-                supportsExnrefFlag = finished && p.exitValue() == 0;
-                if (!finished) {
-                    p.destroyForcibly();
-                }
-            } catch (Exception ignored) {
-                if (ignored instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                supportsExnrefFlag = false;
-            }
+            ResolvedNode node = resolveNode();
+            String exe = node.executable() != null ? node.executable() : "node";
             nodeBaseCmd =
-                    supportsExnrefFlag
-                            ? List.of("node", "--experimental-wasm-exnref", "-e", WORKER_JS)
-                            : List.of("node", "-e", WORKER_JS);
+                    node.supportsExnrefFlag()
+                            ? List.of(exe, "--experimental-wasm-exnref", "-e", WORKER_JS)
+                            : List.of(exe, "-e", WORKER_JS);
             return nodeBaseCmd;
         }
     }

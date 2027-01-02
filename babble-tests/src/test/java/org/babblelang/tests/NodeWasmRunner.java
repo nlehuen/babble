@@ -16,6 +16,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.babblelang.common.BabbleFrame;
+import org.babblelang.runtime.wasm.WasmExecWorker;
 import org.babblelang.runtime.wasm.WasmJsGlueGen;
 
 /**
@@ -229,68 +230,23 @@ public final class NodeWasmRunner {
                         }));
     }
 
-    private static volatile Boolean nodeAvailable;
-    private static volatile Boolean supportsExnrefFlag;
-    private static volatile Integer nodeMajorVersion;
-
-    /** Returns the major version of {@code node} on PATH, or {@code -1} if unavailable. */
+    /**
+     * Returns the major version of the resolved Node.js runtime (including {@code nvm}/{@code fnm}/
+     * Homebrew fallbacks when {@code node} is absent from non-interactive {@code PATH}), or {@code
+     * -1} if unavailable.
+     */
     public static int nodeMajorVersion() {
-        Integer cached = nodeMajorVersion;
-        if (cached != null) {
-            return cached;
-        }
-        synchronized (NodeWasmRunner.class) {
-            if (nodeMajorVersion != null) {
-                return nodeMajorVersion;
-            }
-            int parsed = -1;
-            try {
-                Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
-                String out =
-                        new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
-                                .trim();
-                if (p.waitFor() == 0 && out.startsWith("v")) {
-                    int dot = out.indexOf('.');
-                    parsed = Integer.parseInt(dot > 1 ? out.substring(1, dot) : out.substring(1));
-                }
-            } catch (Exception ignored) {
-                parsed = -1;
-            }
-            nodeMajorVersion = parsed;
-            return parsed;
-        }
-    }
-
-    private static boolean hasExnrefFlag() {
-        Boolean cached = supportsExnrefFlag;
-        if (cached != null) {
-            return cached;
-        }
-        synchronized (NodeWasmRunner.class) {
-            if (supportsExnrefFlag != null) {
-                return supportsExnrefFlag;
-            }
-            try {
-                Process p =
-                        new ProcessBuilder("node", "--experimental-wasm-exnref", "-e", "")
-                                .redirectErrorStream(true)
-                                .start();
-                supportsExnrefFlag = (p.waitFor() == 0);
-            } catch (Exception e) {
-                supportsExnrefFlag = false;
-            }
-            return supportsExnrefFlag;
-        }
+        return WasmExecWorker.nodeMajorVersion();
     }
 
     /**
-     * Builds a {@link ProcessBuilder} for {@code node} with {@code --experimental-wasm-exnref}
-     * appended automatically on Node versions that require it (such as Node 24).
+     * Builds a {@link ProcessBuilder} for the resolved {@code node} executable with {@code
+     * --experimental-wasm-exnref} appended automatically on Node versions that accept it.
      */
     public static ProcessBuilder nodeProcess(String... args) {
         List<String> cmd = new ArrayList<>(args.length + 2);
-        cmd.add("node");
-        if (hasExnrefFlag()) {
+        cmd.add(WasmExecWorker.resolveNodeExecutable());
+        if (WasmExecWorker.supportsExnrefFlag()) {
             cmd.add("--experimental-wasm-exnref");
         }
         for (String a : args) {
@@ -345,23 +301,7 @@ public final class NodeWasmRunner {
     private NodeWasmRunner() {}
 
     public static boolean isNodeAvailable() {
-        Boolean cached = nodeAvailable;
-        if (cached != null) {
-            return cached;
-        }
-        synchronized (NodeWasmRunner.class) {
-            if (nodeAvailable != null) {
-                return nodeAvailable;
-            }
-            try {
-                Process p = new ProcessBuilder("node", "-v").redirectErrorStream(true).start();
-                int code = p.waitFor();
-                nodeAvailable = (code == 0);
-            } catch (Exception e) {
-                nodeAvailable = false;
-            }
-            return nodeAvailable;
-        }
+        return WasmExecWorker.isNodeAvailable();
     }
 
     public static RunOutcome runBare(byte[] wasmBytes, String exportName, List<Object> callArgs) {

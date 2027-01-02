@@ -2396,6 +2396,36 @@ public class BatestCoverageReporterTestCase {
                                                 BatestCoverageReporter.Scope.INTERPRETER)));
         Assertions.assertTrue(
                 lowErr.getMessage().contains("Interpreter (impl.*)"), lowErr.getMessage());
+
+        // A stale filtered outcomes-interpret.jsonl (missing cases present in compile-O2) must
+        // not poison an Optimizer (-O2) scoped run that does not credit interpret.
+        String okSecond =
+                "{\"file\":\"b.batest\",\"index\":1,\"line\":1,\"expected\":\"7\",\"kind\":\"OK\",\"text\":\"7\",\"passed\":true}\n";
+        Files.writeString(
+                reportDir.resolve("outcomes-compile-O2.jsonl"),
+                ok + okSecond,
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                reportDir.resolve("outcomes-interpret.jsonl"), ok, StandardCharsets.UTF_8);
+        BatestCoverageReporter.run(
+                reportDir,
+                xmlLowInterp,
+                tmp.resolve("missing-compile.xml"),
+                tmp.resolve("missing-o0.xml"),
+                tmp.resolve("missing-opt.xml"),
+                xmlOptO2,
+                null,
+                tmp.resolve("src"),
+                null,
+                "",
+                "",
+                80.0,
+                80.0,
+                10,
+                BatestCoverageReporter.SortMode.SCORE,
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                unitInputs,
+                java.util.Set.of(BatestCoverageReporter.Scope.OPTIMIZER_O2));
     }
 
     private static BatestCoverageReporter.FileCoverage coverage(
