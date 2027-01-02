@@ -11,6 +11,7 @@ import org.babblelang.analysis.model.LoweringTargets.ForKind;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirArrayElementType;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirIntrinsic;
@@ -497,13 +498,11 @@ final class HirAdLoopDesugarer extends HirAdCloner {
                 out.add(HirAdContext.def(var(b.var()), value, line));
             }
             case HirPattern.SequenceDestructure sd -> {
-                if (sd.restVar() != null) {
-                    throw new BabbleException(
-                            "Cannot differentiate a match with a rest pattern at line "
-                                    + sd.line());
-                }
                 for (int i = 0; i < sd.elemPatterns().size(); i++) {
                     bind(sd.elemPatterns().get(i), elementOf(sd, value, i), out);
+                }
+                if (sd.restVar() != null) {
+                    bindSequenceRest(sd, value, out);
                 }
             }
             case HirPattern.RecordDestructure rd -> {
@@ -531,6 +530,126 @@ final class HirAdLoopDesugarer extends HirAdCloner {
             }
             default -> {}
         }
+    }
+
+    private void bindSequenceRest(
+            HirPattern.SequenceDestructure sd, HirExpr value, List<HirExpr> out) {
+        int line = value.meta().line();
+        int fixed = sd.elemPatterns().size();
+        HirVar rest = var(sd.restVar());
+        if (sd.isTuple()) {
+            List<HirExpr> restElems = new ArrayList<>();
+            for (int i = fixed; i < sd.elemKinds().size(); i++) {
+                restElems.add(elementOf(sd, value, i));
+            }
+            out.add(HirAdContext.def(rest, HirAdContext.tupleCreate(restElems, line), line));
+            return;
+        }
+        HirVar idx = ctx.freshVar(ownerId, "$rstI", PrimitiveKind.INT, true, declared);
+        HirVar len = ctx.freshVar(ownerId, "$rstN", PrimitiveKind.INT, false, declared);
+        HirExpr step =
+                HirAdContext.assign(
+                        idx,
+                        HirAdContext.intBin(
+                                HirExpr.BinaryOp.ADD,
+                                HirAdContext.varRead(idx, line),
+                                HirAdContext.constInt(1, line),
+                                line),
+                        line);
+        if (!sd.isArray()) {
+            out.add(HirAdContext.def(rest, HirAdContext.listNewEmpty(line), line));
+            out.add(HirAdContext.def(idx, HirAdContext.constInt(fixed, line), line));
+            out.add(HirAdContext.def(len, HirAdContext.listSize(value, line), line));
+            HirExpr elem =
+                    HirAdContext.listGet(
+                            value, HirAdContext.varRead(idx, line), sd.elemKind(), line);
+            out.add(
+                    structuredWhile(
+                            HirAdContext.intBin(
+                                    HirExpr.BinaryOp.LT,
+                                    HirAdContext.varRead(idx, line),
+                                    HirAdContext.varRead(len, line),
+                                    line),
+                            List.of(
+                                    HirAdContext.listAdd(
+                                            HirAdContext.varRead(rest, line), elem, line)),
+                            step,
+                            line));
+            return;
+        }
+        PrimitiveKind ek = sd.elemKind();
+        Class<?> arrCls =
+                sd.arrayClass() != null ? sd.arrayClass() : HirAdContext.primArrayJavaClass(ek);
+        Class<?> compCls = HirAdContext.primJavaClass(ek);
+        HirExpr srcLen =
+                HirExpr.Intrinsic.arrayOp(
+                        LoweringTargets.ArrayOpKind.SIZE,
+                        value,
+                        "arr",
+                        ek,
+                        arrCls,
+                        compCls,
+                        List.of(),
+                        HirAdContext.meta(line, PrimitiveKind.INT));
+        out.add(
+                HirAdContext.def(
+                        len,
+                        HirAdContext.intBin(
+                                HirExpr.BinaryOp.SUB,
+                                srcLen,
+                                HirAdContext.constInt(fixed, line),
+                                line),
+                        line));
+        Class<?> elemCompCls = ek.isPrimitive() ? null : Object.class;
+        out.add(
+                HirAdContext.def(
+                        rest,
+                        HirExpr.Intrinsic.arrayCreate(
+                                LoweringTargets.ArrayCreationKind.SIZE,
+                                ek,
+                                HirArrayElementType.from(ek, null, false, 0, elemCompCls),
+                                ek.isPrimitive() ? null : "java/lang/Object",
+                                false,
+                                elemCompCls,
+                                List.of(HirAdContext.varRead(len, line)),
+                                HirAdContext.meta(line, PrimitiveKind.NONE)),
+                        line));
+        out.add(HirAdContext.def(idx, HirAdContext.constInt(0, line), line));
+        HirExpr getSrc =
+                HirExpr.Intrinsic.arrayOp(
+                        LoweringTargets.ArrayOpKind.GET,
+                        value,
+                        "arr",
+                        ek,
+                        arrCls,
+                        compCls,
+                        List.of(
+                                HirAdContext.intBin(
+                                        HirExpr.BinaryOp.ADD,
+                                        HirAdContext.constInt(fixed, line),
+                                        HirAdContext.varRead(idx, line),
+                                        line)),
+                        HirAdContext.meta(line, ek));
+        HirExpr setDst =
+                HirExpr.Intrinsic.arrayOp(
+                        LoweringTargets.ArrayOpKind.SET,
+                        HirAdContext.varRead(rest, line),
+                        "arr",
+                        ek,
+                        arrCls,
+                        compCls,
+                        List.of(HirAdContext.varRead(idx, line), getSrc),
+                        HirAdContext.meta(line, ek));
+        out.add(
+                structuredWhile(
+                        HirAdContext.intBin(
+                                HirExpr.BinaryOp.LT,
+                                HirAdContext.varRead(idx, line),
+                                HirAdContext.varRead(len, line),
+                                line),
+                        List.of(setDst),
+                        step,
+                        line));
     }
 
     private static HirExpr elementOf(HirPattern.SequenceDestructure sd, HirExpr value, int i) {

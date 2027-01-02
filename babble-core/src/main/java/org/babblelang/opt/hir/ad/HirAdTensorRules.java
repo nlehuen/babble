@@ -258,7 +258,17 @@ final class HirAdTensorRules {
             }
             case OP_BINARY ->
                     emitBinaryVjp(
-                            plan, recv, args.get(0), primalOut, cotOut, dt, ek, emitCot, line);
+                            plan,
+                            recv,
+                            recvShape,
+                            args.get(0),
+                            arg0Shape,
+                            primalOut,
+                            cotOut,
+                            dt,
+                            ek,
+                            emitCot,
+                            line);
             case OP_CLAMP -> {
                 emitCot.accumulate(
                         -1, () -> clampVjpX(cotOut, recv, args.get(0), args.get(1), dt, ek, line));
@@ -917,7 +927,9 @@ final class HirAdTensorRules {
     private static void emitBinaryVjp(
             TensorCallPlan plan,
             HirExpr left,
+            TensorShape leftShape,
             HirExpr right,
+            TensorShape rightShape,
             HirExpr y,
             HirExpr g,
             String dt,
@@ -928,14 +940,23 @@ final class HirAdTensorRules {
             return;
         }
         String op = plan.opDetail();
+        TensorShape outShape = plan.targetShape();
+        boolean sameLeft =
+                plan.leftBroadcastMap() == null && isStaticallySameShape(leftShape, outShape);
+        boolean sameRight =
+                plan.rightBroadcastMap() == null && isStaticallySameShape(rightShape, outShape);
         HirExpr aFull =
                 plan.scalarOnLeft()
                         ? expandScalarLike(left, y, dt, line)
-                        : broadcastToOut(left, y, plan.leftBroadcastMap(), dt, line);
+                        : (sameLeft
+                                ? left
+                                : broadcastToOut(left, y, plan.leftBroadcastMap(), dt, line));
         HirExpr bFull =
                 plan.scalarOnRight()
                         ? expandScalarLike(right, y, dt, line)
-                        : broadcastToOut(right, y, plan.rightBroadcastMap(), dt, line);
+                        : (sameRight
+                                ? right
+                                : broadcastToOut(right, y, plan.rightBroadcastMap(), dt, line));
         HirExpr dlRaw =
                 switch (op) {
                     case "ADD", "SUB" -> g;
@@ -974,8 +995,10 @@ final class HirAdTensorRules {
                                                 "SUM", dlRaw, null, false, dt, line),
                                         ek,
                                         line)
-                                : unbroadcastToTarget(
-                                        dlRaw, left, plan.leftBroadcastMap(), dt, line));
+                                : (sameLeft
+                                        ? dlRaw
+                                        : unbroadcastToTarget(
+                                                dlRaw, left, plan.leftBroadcastMap(), dt, line)));
         HirExpr drRaw =
                 switch (op) {
                     case "ADD" -> g;
@@ -1032,8 +1055,10 @@ final class HirAdTensorRules {
                                                 "SUM", drRaw, null, false, dt, line),
                                         ek,
                                         line)
-                                : unbroadcastToTarget(
-                                        drRaw, right, plan.rightBroadcastMap(), dt, line));
+                                : (sameRight
+                                        ? drRaw
+                                        : unbroadcastToTarget(
+                                                drRaw, right, plan.rightBroadcastMap(), dt, line)));
     }
 
     private static HirExpr powPartialLeft(
@@ -1103,16 +1128,43 @@ final class HirAdTensorRules {
                 line);
     }
 
+    static boolean isStaticallySameShape(TensorShape a, TensorShape b) {
+        if (a == null
+                || b == null
+                || !a.isFixedRank()
+                || !b.isFixedRank()
+                || a.fixedRank() != b.fixedRank()) {
+            return false;
+        }
+        for (int i = 0; i < a.fixedRank(); i++) {
+            if (!(a.items().get(i) instanceof TensorShape.ShapeItem.Axis axA)
+                    || !(b.items().get(i) instanceof TensorShape.ShapeItem.Axis axB)
+                    || !(axA.dim() instanceof TensorShape.DimExpr.Const cA)
+                    || !(axB.dim() instanceof TensorShape.DimExpr.Const cB)
+                    || cA.value() != cB.value()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static HirExpr broadcastToOut(
             HirExpr val, HirExpr outLike, int[] bcastMap, String dt, int line) {
         PrimitiveKind ek = HirAdContext.primKindOfDtype(dt);
+        int[] leftIdMap = null;
+        if (bcastMap != null) {
+            leftIdMap = new int[bcastMap.length];
+            for (int i = 0; i < bcastMap.length; i++) {
+                leftIdMap[i] = i;
+            }
+        }
         return HirAdContext.tensorBinary(
                 "ADD",
                 HirAdContext.tensorZerosLike(outLike, ek, null, line),
                 val,
                 dt,
                 null,
-                null,
+                leftIdMap,
                 bcastMap,
                 line);
     }

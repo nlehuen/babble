@@ -53,7 +53,7 @@ fn $ad_vjp$mmLoss (q:obj, $cotOut:float) -> obj {pure}
       (def $rdX0 var($vo2))
       (def $rdY0 var($vo3))
       (def $rdG0 var($cot_$vo7_8))
-      (tensor-op OP_BINARY:ADD (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (box (tensor-op OP_ITEM var($rdG0))))))
+      (tensor-op OP_BINARY:ADD (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (tensor-op OP_ITEM var($rdG0)))))
   (set $cot_$vo1_2 (tensor-op OP_MATMUL var($cot_$vo5_6) (tensor-op VIEW_TRANSPOSE var($vo1))))
   (set $cot_$vo3_4 (tensor-op OP_MATMUL (tensor-op VIEW_TRANSPOSE var($vo0)) var($cot_$vo5_6)))
   (def $cp0 var($cot_$vo3_4))
@@ -81,7 +81,7 @@ fn $ad_vjp$mmLoss (q:obj, $cotOut:float) -> obj {pure}
     (block
       (def $rdX0 var($vo2))
       (def $rdG0 var($cot_$vo7_8))
-      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (box (tensor-op OP_ITEM var($rdG0))))))
+      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (tensor-op OP_ITEM var($rdG0)))))
   (set $cot_$vo1_2 (tensor-op OP_MATMUL var($cot_$vo5_6) (tensor-op VIEW_TRANSPOSE var($vo1))))
   (set $cot_$vo3_4 (tensor-op OP_MATMUL (tensor-op VIEW_TRANSPOSE var($vo0)) var($cot_$vo5_6)))
   (def $cp0 var($cot_$vo3_4))
@@ -103,7 +103,7 @@ fn $ad_vjp$mmLoss (q:obj, $cotOut:float) -> obj {pure}
   (def $vo4 (tensor-op OP_ITEM var($vo3)))
   (set $cot_$vo9_10 (+:float 0.0:float var($cotOut)))
   (set $cot_$vo7_8 (tensor-op FACTORY_FULL (box var($cot_$vo9_10))))
-  (set $cot_$vo5_6 (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($vo2) var($vo2)) (tensor-op OP_BINARY:NE var($vo2) var($vo2)))) (box (tensor-op OP_ITEM var($cot_$vo7_8)))))
+  (set $cot_$vo5_6 (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($vo2) var($vo2)) (tensor-op OP_BINARY:NE var($vo2) var($vo2)))) (tensor-op OP_ITEM var($cot_$vo7_8))))
   (set $cot_$vo1_2 (tensor-op OP_MATMUL var($cot_$vo5_6) (tensor-op VIEW_TRANSPOSE var($vo1))))
   (set $cot_$vo3_4 (tensor-op OP_MATMUL (tensor-op VIEW_TRANSPOSE var($vo0)) var($cot_$vo5_6)))
   (set $cot_q_0 (core-new tuple (block
@@ -133,7 +133,7 @@ fn sgdUpdate (w:obj, g:obj) -> obj {pure unique}
       (def $ta1 1.0:double)
       (def $ta2 var(g))
       (def $ta3 -0.25:double)
-      (tensor-op OP_BINARY:ADD (tensor-op OP_BINARY:MUL var($ta0) (box (proven-convert[float] var($ta1)))) (tensor-op OP_BINARY:MUL var($ta2) (box (proven-convert[float] var($ta3)))))))
+      (tensor-op OP_BINARY:ADD (tensor-op OP_BINARY:MUL var($ta0) (proven-convert[float] var($ta1))) (tensor-op OP_BINARY:MUL var($ta2) (proven-convert[float] var($ta3))))))
 ```
 
 ```hir
@@ -143,7 +143,7 @@ fn sgdUpdate (w:obj, g:obj) -> obj {pure unique}
     (block
       (def $ta0 (move var(w)))
       (def $ta1 var(g))
-      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_BINARY:MUL var($ta0) (box 1.0:float)) (tensor-op OP_BINARY:MUL var($ta1) (box -0.25:float)))))
+      (tensor-fused float steps=3 var($ta0) 1.0:float var($ta1) -0.25:float)))
 ```
 
 ```hir
@@ -152,7 +152,7 @@ fn sgdUpdate (w:obj, g:obj) -> obj {pure unique}
   (block
     (block
       (def $ta0 (move var(w)))
-      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_BINARY:MUL var($ta0) (box 1.0:float)) (tensor-op OP_BINARY:MUL var(g) (box -0.25:float)))))
+      (tensor-fused float steps=2 var($ta0) var(g) -0.25:float)))
 ```
 
 ## Checkpoint rematerialization preserves non-inlined $ad_ckpt$ call boundaries at -O1 and -O2
@@ -182,7 +182,7 @@ fn $ad_vjp$ckptLoss (v:obj, $cotOut:float) -> obj {pure}
       (def $rdX0 var($vo0))
       (def $rdY0 var($vo1))
       (def $rdG0 var($cot_$vo11_12))
-      (tensor-op OP_BINARY:ADD (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (box (tensor-op OP_ITEM var($rdG0))))))
+      (tensor-op OP_BINARY:ADD (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (tensor-op OP_ITEM var($rdG0)))))
   (def $vsub0 (call-fn $ad_ckpt$vjp$layer var(v) var($cot_$vo1_2)))
   (set $cot_v_0 (core-call tuple.get var($vsub0) 1:int))
   (core-new tuple (box var($vjpOut0)) var($cot_v_0))
@@ -202,7 +202,7 @@ fn $ad_vjp$ckptLoss (v:obj, $cotOut:float) -> obj {pure}
     (block
       (def $rdX0 var($vo0))
       (def $rdG0 var($cot_$vo11_12))
-      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (box (tensor-op OP_ITEM var($rdG0))))))
+      (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($rdX0) var($rdX0)) (tensor-op OP_BINARY:NE var($rdX0) var($rdX0)))) (tensor-op OP_ITEM var($rdG0)))))
   (def $vsub0 (call-fn $ad_ckpt$vjp$layer var(v) var($cot_$vo1_2)))
   (set $cot_v_0 (core-call tuple.get var($vsub0) 1:int))
   (core-new tuple (box var($vjpOut0)) var($cot_v_0))
@@ -216,7 +216,7 @@ fn $ad_vjp$ckptLoss (v:obj, $cotOut:float) -> obj {pure}
   (def $vo2 (tensor-op OP_ITEM var($vo1)))
   (set $cot_$vo13_14 (+:float 0.0:float var($cotOut)))
   (set $cot_$vo11_12 (tensor-op FACTORY_FULL (box var($cot_$vo13_14))))
-  (set $cot_$vo1_2 (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($vo0) var($vo0)) (tensor-op OP_BINARY:NE var($vo0) var($vo0)))) (box (tensor-op OP_ITEM var($cot_$vo11_12)))))
+  (set $cot_$vo1_2 (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_CAST (tensor-op OP_BINARY:EQ (tensor-op OP_BINARY:EQ var($vo0) var($vo0)) (tensor-op OP_BINARY:NE var($vo0) var($vo0)))) (tensor-op OP_ITEM var($cot_$vo11_12))))
   (def $vsub0 (call-fn $ad_ckpt$vjp$layer var(v) var($cot_$vo1_2)))
   (set $cot_v_0 (core-call tuple.get var($vsub0) 1:int))
   (core-new tuple (box var($vo2)) var($cot_v_0))

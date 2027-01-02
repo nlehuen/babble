@@ -121,6 +121,12 @@ final class HirAdActivityAnalysis {
                     case HirExpr.Block b ->
                             !b.statements().isEmpty() && isActive(b.statements().getLast());
                     case HirExpr.If f -> isActive(f.thenBranch()) || isActive(f.elseBranch());
+                    case HirExpr.Try tr ->
+                            (!tr.tryBody().isEmpty() && isActive(tr.tryBody().getLast()))
+                                    || tr.catches().stream()
+                                            .anyMatch(c ->
+                                                    !c.body().isEmpty()
+                                                            && isActive(c.body().getLast()));
                     case HirExpr.Logic _, HirExpr.Is _, HirExpr.Match _ -> false;
                     case HirExpr.Binary b -> any[0] && !b.op().isComparison();
                     case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.AutogradOp ao ->

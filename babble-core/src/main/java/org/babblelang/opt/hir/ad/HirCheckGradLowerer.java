@@ -194,11 +194,14 @@ final class HirCheckGradLowerer {
                 PrimitiveKind pk = s.kind();
                 HirVar xLeaf = ctx.freshVar(fnId, "$cxs", pk, false, declVars);
                 HirVar adLeaf = ctx.freshVar(fnId, "$cads", PrimitiveKind.DOUBLE, false, declVars);
-                stmts.add(HirAdContext.def(xLeaf, curX, line));
+                stmts.add(HirAdContext.def(xLeaf, HirAdContext.coerceToKind(curX, pk, line), line));
                 stmts.add(
                         HirAdContext.def(
                                 adLeaf,
-                                HirAdContext.coerceToKind(curAd, PrimitiveKind.DOUBLE, line),
+                                HirAdContext.coerceToKind(
+                                        HirAdContext.coerceToKind(curAd, pk, line),
+                                        PrimitiveKind.DOUBLE,
+                                        line),
                                 line));
                 HirExpr hTyped = HirAdContext.coerceToKind(epsD, pk, line);
                 HirVar xp = ctx.freshVar(fnId, "$cxp", pk, false, declVars);

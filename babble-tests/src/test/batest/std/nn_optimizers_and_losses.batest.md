@@ -128,3 +128,19 @@ def opt = nn.adamW(lr: 0.15); var st = nn.initAdamW(opt, q); var lN = 1.0f
 for _ in 0..<80 do (def (l, g) = ag.valueAndGrad(xorLoss, q); lN = l; def (np, ns) = nn.adamWStep(opt, q, g, st); q = np; st = ns)
 assert(lN < 0.02f)
 ```
+
+## Scalar float and float16 clipping with reordered named arguments
+
+```babble
+def cf = nn.clipByValue(minVal: -1.0, maxVal: 4.0, grads: 5.0f)
+def ch = nn.clipByValue(maxVal: 2.0, grads: float16(-3.5), minVal: -1.5)
+assert(cf == 4.0f and ch == float16(-1.5))
+```
+
+## checkGrad on scalar float and mixed float record parameter trees
+
+```babble
+assert(ag.checkGrad(fn (x: float): float -> (x * x * 1.5f - x), 2.0f))
+def p0: Pair2 = Pair(2, (tensor of (float, 2)).of(1.5f, -0.5f), 0.75f)
+assert(ag.checkGrad(fn (p: Pair2): float -> ((p.w * p.w).sum().item() + p.b! * 2.0f), p0))
+```

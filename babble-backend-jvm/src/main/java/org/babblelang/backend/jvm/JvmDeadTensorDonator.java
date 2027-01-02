@@ -147,7 +147,13 @@ final class JvmDeadTensorDonator {
 
         IdentityHashMap<HirExpr, int[]> dyingByStmt = new IdentityHashMap<>();
         registerStmtListDeaths(fn.body(), candidates, liveness, dyingByStmt);
-        return dyingByStmt.isEmpty() ? null : new Plan(candidates, liveness, dyingByStmt);
+        int totalDeaths = 0;
+        for (int[] dying : dyingByStmt.values()) {
+            totalDeaths += dying.length;
+        }
+        return totalDeaths == 0 || totalDeaths > 128
+                ? null
+                : new Plan(candidates, liveness, dyingByStmt);
     }
 
     // ---------------------------------------------------------------- Bytecode emission helpers

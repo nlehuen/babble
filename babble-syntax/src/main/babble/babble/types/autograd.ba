@@ -34,6 +34,12 @@ def isPassiveScalar = fn (ty: shared m.TType): bool -> (
     )
 )
 
+def isRank1Array = fn (ty: m.TGeneric): bool -> (
+    ty.base == "array" and (
+        ty.shape == null or (dims.shapeIsFixedRank(ty.shape) and ty.shape.items.size() == 1)
+    )
+)
+
 # Validates `ty` against DifferentiableTree. Returns `0` on invalid (reporting E0246),
 # `1` on valid passive-only tree, and `2` on valid tree with >= 1 active floating leaf.
 def classifyParamTree = fn (
@@ -68,7 +74,7 @@ def classifyParamTree = fn (
             )
             return status
         )
-        if (ty.base == "list" or ty.base == "array") and ty.args.size() == 1 then (
+        if (ty.base == "list" or isRank1Array(ty)) and ty.args.size() == 1 then (
             return classifyParamTree(host, ty.args.get(0), sp, visiting, report, allowTypeVar)
         )
     )
@@ -289,7 +295,7 @@ def collectActiveLeafTypes = fn (
     if ty is m.TGeneric then (
         if ty.base == "tensor" and not ty.args.isEmpty() and isFloatScalar(ty.args.get(0)) then (out.add(ty); return)
         if ty.base == "tuple" then (for el in ty.args do (collectActiveLeafTypes(host, el, out)); return)
-        if (ty.base == "list" or ty.base == "array") and ty.args.size() == 1 then (collectActiveLeafTypes(host, ty.args.get(0), out); return)
+        if (ty.base == "list" or isRank1Array(ty)) and ty.args.size() == 1 then (collectActiveLeafTypes(host, ty.args.get(0), out); return)
     )
     if ty is m.TNullable then (collectActiveLeafTypes(host, ty.inner, out); return)
     if ty is m.TNominal and ty.kind == m.NominalKind.RECORD then (

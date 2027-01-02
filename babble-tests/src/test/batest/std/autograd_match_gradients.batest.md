@@ -222,3 +222,63 @@ println(ag.jvp(f, 0.5, 1.0))
 tuple(9.0, 6.0)
 tuple(1.0, 2.0)
 ```
+
+## A tuple pattern with a rest binding
+
+```babble
+def f = fn (t: tuple of (double, double, double)): double -> (
+    match t
+        case is tuple(def a, ...def tail) then (a * tail.get(0) + tail.get(1) * tail.get(1))
+)
+def x0 = tuple(2.0, 3.0, 4.0)
+println(ag.grad(f, x0))
+println(ag.jvp(f, x0, tuple(1.0, 1.0, 1.0)))
+println(ag.checkGrad(f, x0))
+```
+
+```stdout
+tuple(3.0, 2.0, 8.0)
+tuple(22.0, 13.0)
+true
+```
+
+## A list pattern with a rest binding
+
+```babble
+def f = fn (xs: list of double): double -> (
+    match xs
+        case is list(def h, ...def tl) if tl.size() == 2 then (h * tl.at(0) + tl.at(1) * tl.at(1))
+        else (0.0)
+)
+def x0 = list(2.0, 3.0, 4.0)
+println(ag.grad(f, x0))
+println(ag.jvp(f, x0, list(1.0, 1.0, 1.0)))
+println(ag.checkGrad(f, x0))
+```
+
+```stdout
+[3.0, 2.0, 8.0]
+tuple(22.0, 13.0)
+true
+```
+
+## An array pattern with a rest binding
+
+```babble
+def f = fn (xs: array of double): double -> (
+    match xs
+        case is array(def h, ...def tl) if tl.size() == 2 then (h * tl.at(0) + tl.at(1) * tl.at(1))
+        else (0.0)
+)
+def x0 = (array of double).of(2.0, 3.0, 4.0)
+def g = ag.grad(f, x0)
+println(tuple(g.at(0), g.at(1), g.at(2)))
+println(ag.jvp(f, x0, (array of double).of(1.0, 1.0, 1.0)))
+println(ag.checkGrad(f, x0))
+```
+
+```stdout
+tuple(3.0, 2.0, 8.0)
+tuple(22.0, 13.0)
+true
+```

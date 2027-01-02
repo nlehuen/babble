@@ -470,6 +470,7 @@ final class HirAdJvpTransform {
                     HirExpr n = HirAdContext.constNull(line);
                     yield new Dual(n, n);
                 }
+                case HirExpr.Try tr -> transformTry(tr, out);
                 case HirExpr.Return r -> {
                     Dual val = bindDual(r.value(), transform(r.value(), out), out);
                     HirExpr retTup =
@@ -677,6 +678,16 @@ final class HirAdJvpTransform {
                 }
             }
 
+            if (c.target() instanceof HirCallTarget.Dynamic
+                    && HirAdContext.unwrapAnnotations(c.receiver()) instanceof HirExpr.NameRead nr
+                    && "discard".equals(nr.name())) {
+                for (HirCallArg ca : c.args()) {
+                    bindDual(ca.value(), transform(ca.value(), out), out);
+                }
+                HirExpr nul = HirAdContext.constNull(line);
+                return new Dual(nul, nul);
+            }
+
             // 5. Direct or imported Babble helper function call
             HirFunction callee = ctx.resolveDirectCallee(c);
             if (callee != null && HirAdContext.argumentsOf(c, callee) != null) {
@@ -718,6 +729,74 @@ final class HirAdJvpTransform {
                     HirAdContext.def(
                             pair, HirAdContext.callDirectFn(sub.jvpFn(), callArgs, line), line));
             return pair;
+        }
+
+        private Dual transformTry(HirExpr.Try tr, List<HirExpr> out) {
+            int line = tr.meta().line();
+            List<HirExpr> tryBody = List.of(transformStmtListBranch(tr, tr.tryBody(), line));
+            List<HirExpr.HirCatch> catches = new ArrayList<>(tr.catches().size());
+            for (HirExpr.HirCatch c : tr.catches()) {
+                catches.add(
+                        new HirExpr.HirCatch(
+                                c.var(),
+                                c.target(),
+                                List.of(transformStmtListBranch(tr, c.body(), c.line())),
+                                List.of(),
+                                false,
+                                new String[0],
+                                -1,
+                                c.line()));
+            }
+            List<HirExpr> finBody = new ArrayList<>();
+            if (tr.hasFinally() && !tr.finallyBody().isEmpty()) {
+                Dual fd = transformStmtList(tr.finallyBody(), finBody, line);
+                if (!(fd.primal() instanceof HirExpr.VarRead
+                        || fd.primal() instanceof HirExpr.Const)) {
+                    finBody.add(fd.primal());
+                }
+            }
+            return bindBranches(
+                    tr,
+                    new HirExpr.Try(
+                            tryBody,
+                            List.of(),
+                            false,
+                            new String[0],
+                            -1,
+                            catches,
+                            finBody,
+                            List.of(),
+                            false,
+                            new String[0],
+                            tr.finallyNothrow(),
+                            tr.hasFinally(),
+                            HirAdContext.meta(line, branchKind(tr))),
+                    out);
+        }
+
+        private HirExpr transformStmtListBranch(HirExpr owner, List<HirExpr> body, int line) {
+            List<HirExpr> stmts = new ArrayList<>();
+            Dual d = transformStmtList(body, stmts, line);
+            HirExpr tail = body.isEmpty() ? HirAdContext.constNull(line) : body.getLast();
+            PrimitiveKind kind = owner.meta().kind();
+            if (activity.isActive(owner)) {
+                d = bindDual(tail, d, stmts);
+                HirExpr tangent =
+                        !body.isEmpty() && activity.isActive(tail)
+                                ? d.tangent()
+                                : HirAdTreeInferer.buildZero(
+                                        ctx,
+                                        fnId,
+                                        declVars,
+                                        trees.treeOfExpr(owner),
+                                        d.primal(),
+                                        kind == PrimitiveKind.NONE ? tail.meta().kind() : kind,
+                                        line);
+                stmts.add(HirAdContext.tupleCreate(List.of(d.primal(), tangent), line));
+            } else {
+                stmts.add(HirAdContext.coerceToKind(d.primal(), kind, line));
+            }
+            return HirAdContext.block(stmts, List.of(), branchKind(owner), line);
         }
 
         /** The kind of a branching expression that also has to return a tangent if it is active. */

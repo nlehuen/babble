@@ -59,6 +59,13 @@ export def leveled = fn (x: double): double -> (x * layers.LEVEL)
 export def tripled = fn (x: double): double -> (layers.cube(x) * 3.0)
 def hidden = fn (x: double): double -> (x * 7.0)
 export def shown = hidden
+def hiddenAlias = shown
+def K_BASE = 2.5
+def K_ALIAS = K_BASE
+def areaAlias = layers.area
+export def viaAliases = fn (x: double): double -> (
+    hiddenAlias(x) * K_ALIAS + areaAlias(x, 2.0) + areaAlias(x)
+)
 ```
 
 ```babble
@@ -215,4 +222,16 @@ println(ag.grad(g.leveled, 2.0))
 
 ```stdout
 8.0
+```
+
+## Transitive top-level aliases in another module
+
+```babble
+println(ag.grad(g.viaAliases, 2.0))
+println(ag.jvp(g.viaAliases, 2.0, 1.0))
+```
+
+```stdout
+31.5
+tuple(51.0, 31.5)
 ```

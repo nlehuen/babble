@@ -277,7 +277,15 @@ final class HirMatchLowerer {
             HirPattern.TypeTest tt =
                     sd.typeTest() != null ? lowerTypeTest(sd.typeTest(), line) : null;
             List<PrimitiveKind> elemKinds = List.of();
-            if (sd.isTuple() && !pat.elementTypes().isEmpty()) {
+            if (sd.isTuple()
+                    && pat.targetType() instanceof org.babblelang.analysis.model.TupleType tup
+                    && tup.isConcrete()) {
+                List<PrimitiveKind> kinds = new ArrayList<>(tup.size());
+                for (org.babblelang.analysis.model.TupleElem el : tup.elements()) {
+                    kinds.add(PrimitiveKind.of(el.type()));
+                }
+                elemKinds = kinds;
+            } else if (sd.isTuple() && !pat.elementTypes().isEmpty()) {
                 List<PrimitiveKind> kinds = new ArrayList<>(pat.elementTypes().size());
                 for (org.babblelang.analysis.model.Type et : pat.elementTypes()) {
                     kinds.add(PrimitiveKind.of(et));

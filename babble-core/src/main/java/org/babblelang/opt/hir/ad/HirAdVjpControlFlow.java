@@ -83,6 +83,138 @@ final class HirAdVjpControlFlow {
         return HirAdContext.varRead(outVar, line);
     }
 
+    static HirExpr lowerTry(
+            HirAdVjpWorker w, HirExpr.Try tr, List<HirExpr> fwd, List<Runnable> rev) {
+        int line = tr.meta().line();
+        PrimitiveKind kind = tr.meta().kind();
+        HirVar armFlag = w.ctx.freshVar(w.fnId, "$vtry", PrimitiveKind.INT, true, w.declVars);
+        fwd.add(HirAdContext.def(armFlag, HirAdContext.constInt(0, line), line));
+
+        List<HirExpr> tryFwd = new ArrayList<>();
+        List<Runnable> tryRev = new ArrayList<>();
+        HirVar tryRes = lowerStmtListToTempVar(w, tr.tryBody(), tryFwd, tryRev, line);
+        tryFwd.add(HirAdContext.assign(armFlag, HirAdContext.constInt(1, line), line));
+        tryFwd.add(HirAdContext.coerceToKind(HirAdContext.varRead(tryRes, line), kind, line));
+
+        List<HirExpr.HirCatch> catches = new ArrayList<>(tr.catches().size());
+        List<HirVar> catchRes = new ArrayList<>(tr.catches().size());
+        List<List<Runnable>> catchRevs = new ArrayList<>(tr.catches().size());
+        for (int i = 0; i < tr.catches().size(); i++) {
+            HirExpr.HirCatch c = tr.catches().get(i);
+            List<HirExpr> cFwd = new ArrayList<>();
+            List<Runnable> cRev = new ArrayList<>();
+            HirVar cVar = lowerStmtListToTempVar(w, c.body(), cFwd, cRev, c.line());
+            cFwd.add(
+                    HirAdContext.assign(armFlag, HirAdContext.constInt(2 + i, c.line()), c.line()));
+            cFwd.add(
+                    HirAdContext.coerceToKind(
+                            HirAdContext.varRead(cVar, c.line()), kind, c.line()));
+            catches.add(
+                    new HirExpr.HirCatch(
+                            c.var(),
+                            c.target(),
+                            cFwd,
+                            List.of(),
+                            false,
+                            new String[0],
+                            -1,
+                            c.line()));
+            catchRes.add(cVar);
+            catchRevs.add(cRev);
+        }
+
+        List<HirExpr> finFwd = new ArrayList<>();
+        List<Runnable> finRev = new ArrayList<>();
+        if (tr.hasFinally() && !tr.finallyBody().isEmpty()) {
+            HirExpr finTail = w.lowerStmtList(tr.finallyBody(), finFwd, finRev, line);
+            if (!(finTail instanceof HirExpr.VarRead || finTail instanceof HirExpr.Const)) {
+                finFwd.add(finTail);
+            }
+        }
+
+        HirExpr primalTry =
+                new HirExpr.Try(
+                        tryFwd,
+                        List.of(),
+                        false,
+                        new String[0],
+                        -1,
+                        catches,
+                        finFwd,
+                        List.of(),
+                        false,
+                        new String[0],
+                        tr.finallyNothrow(),
+                        tr.hasFinally(),
+                        tr.meta());
+        HirVar outVar =
+                w.activity.isActive(tr)
+                        ? w.freshActiveOutVar(tr, primalTry, fwd)
+                        : w.defPlainTemp(primalTry, kind, fwd, line);
+
+        rev.add(() -> {
+            w.runRevList(finRev, w.activeBwdSink);
+            List<Runnable> emitters = new ArrayList<>(1 + catchRes.size());
+            List<List<HirExpr>> codes = new ArrayList<>(1 + catchRes.size());
+            List<HirExpr> tryBwd = new ArrayList<>();
+            emitters.add(() -> {
+                w.accumulateCotOf(outVar, tryRes, w.activeBwdSink, line);
+                w.runRevList(tryRev, w.activeBwdSink);
+            });
+            codes.add(tryBwd);
+            for (int i = 0; i < catchRes.size(); i++) {
+                int idx = i;
+                List<HirExpr> cBwd = new ArrayList<>();
+                emitters.add(() -> {
+                    w.accumulateCotOf(outVar, catchRes.get(idx), w.activeBwdSink, line);
+                    w.runRevList(catchRevs.get(idx), w.activeBwdSink);
+                });
+                codes.add(cBwd);
+            }
+            w.emitAlternatives(emitters, codes);
+            HirExpr chain = HirAdContext.constNull(line);
+            for (int i = codes.size() - 1; i >= 0; i--) {
+                List<HirExpr> armBwd = codes.get(i);
+                if (armBwd.isEmpty() && chain instanceof HirExpr.Const) {
+                    continue;
+                }
+                chain =
+                        new HirExpr.If(
+                                HirAdContext.intBin(
+                                        HirExpr.BinaryOp.EQ,
+                                        HirAdContext.varRead(armFlag, line),
+                                        HirAdContext.constInt(1 + i, line),
+                                        line),
+                                HirAdContext.block(armBwd, List.of(), PrimitiveKind.NONE, line),
+                                chain,
+                                HirAdContext.meta(line, PrimitiveKind.NONE));
+            }
+            if (!(chain instanceof HirExpr.Const)) {
+                w.activeBwdSink.add(chain);
+            }
+        });
+        return HirAdContext.varRead(outVar, line);
+    }
+
+    private static HirVar lowerStmtListToTempVar(
+            HirAdVjpWorker w,
+            List<HirExpr> stmts,
+            List<HirExpr> fwd,
+            List<Runnable> rev,
+            int fallbackLine) {
+        if (stmts.isEmpty()) {
+            return w.defPlainTemp(
+                    HirAdContext.constNull(fallbackLine), PrimitiveKind.NONE, fwd, fallbackLine);
+        }
+        for (int i = 0; i < stmts.size() - 1; i++) {
+            HirExpr r = w.lowerExpr(stmts.get(i), fwd, rev);
+            if (!(r instanceof HirExpr.VarRead || r instanceof HirExpr.Const)) {
+                fwd.add(r);
+            }
+        }
+        return w.lowerToTempVar(stmts.getLast(), fwd, rev);
+    }
+
     static HirExpr lowerWhile(
             HirAdVjpWorker w, HirExpr.While wh, List<HirExpr> fwd, List<Runnable> rev) {
         int line = wh.meta().line();
@@ -318,6 +450,22 @@ final class HirAdVjpControlFlow {
             case HirExpr.While wh -> {
                 collectBranchScopedVarIds(wh.cond(), true, out);
                 collectBranchScopedVarIds(wh.body(), true, out);
+            }
+            case HirExpr.Try tr -> {
+                for (HirExpr s : tr.tryBody()) {
+                    collectBranchScopedVarIds(s, true, out);
+                }
+                for (HirExpr.HirCatch c : tr.catches()) {
+                    if (c.var() != null) {
+                        out.add(c.var().id());
+                    }
+                    for (HirExpr s : c.body()) {
+                        collectBranchScopedVarIds(s, true, out);
+                    }
+                }
+                for (HirExpr s : tr.finallyBody()) {
+                    collectBranchScopedVarIds(s, true, out);
+                }
             }
             default -> expr.forEachChild(c -> collectBranchScopedVarIds(c, inBranch, out));
         }
